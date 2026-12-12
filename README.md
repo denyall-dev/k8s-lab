@@ -265,9 +265,11 @@ To use a release: `git checkout v0.1.0`. The lab then also deploys the platform
 of that release: `./lab version` shows which (with `revision` empty in
 `lab.ini`, the default).
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
-`feat: …`, `fix: …`, `docs: …`, `deps: …`, `ci: …`, `chore: …`. Commits with
-other prefixes or none are left out of the release notes.
+Changes come in as pull requests, squash-merged, so each PR title becomes one
+commit on `main` and one line in the release notes. Titles follow
+[Conventional Commits](https://www.conventionalcommits.org) (`feat: …`,
+`fix: …`, `docs: …`, `deps: …`), which a check enforces. How to contribute:
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Which lab when
 
