@@ -11,22 +11,30 @@ git clone https://github.com/denyall-dev/k8s-lab && cd k8s-lab
 ./lab up
 ```
 
-## CI/CD on a free GitHub organization
-
-With a free GitHub organization the lab becomes a complete delivery pipeline:
-your app's CI builds and publishes an image, commits the new tag to your
-GitOps repository, and Argo CD in the lab deploys it. Templates:
-[sample-app](https://github.com/denyall-dev/sample-app) and
-[deployment](https://github.com/denyall-dev/deployment). Setup, free-plan
-limits, self-hosted runners and a map of what to learn on it, from CI to
-DevSecOps: **[docs/cicd.md](docs/cicd.md)**.
-
 ## What this lab is for
 
-A cluster that comes up the same way on every laptop, with the pieces most
-cloud-native security work touches already wired together: an identity
-provider, an authorization service, a secrets manager, TLS from a local CA,
-and GitOps. Use it for:
+Not only a cluster to experiment with Kubernetes. Together with a free GitHub
+organization it is a complete delivery pipeline you own end to end: your app's
+CI builds and publishes an image, commits the new tag to your GitOps
+repository, and Argo CD in the lab deploys it, next to a platform with an
+identity provider, an authorization service, a secrets manager and TLS from a
+local CA. That is enough to learn the whole path, from writing and testing a
+service, through continuous delivery, to securing every step (DevSecOps).
+Setup and a map of topics: **[docs/cicd.md](docs/cicd.md)**; templates
+[sample-app](https://github.com/denyall-dev/sample-app) and
+[deployment](https://github.com/denyall-dev/deployment).
+
+Use it for:
+
+- **Development and CI.** A service with tests, a small non-root image,
+  GitHub Actions on hosted or on your own self-hosted runners (`./lab runner`).
+- **Continuous delivery and GitOps.** Every push ends up running in the lab:
+  Argo CD sync, drift and self-heal, rollbacks with `git revert`, promotion
+  between environments.
+- **DevSecOps.** Secret scanning, dependency and image scanning, SBOMs,
+  signing with cosign, admission policies that only let signed images in, and
+  attacks on the pipeline itself: poisoned pull requests, over-broad tokens,
+  a compromised self-hosted runner.
 
 - **Identity and OIDC.** Keycloak issues tokens at the same HTTPS URL for the
   browser and for pods, so issuer checks, audience checks and JWKS rotation
@@ -42,11 +50,8 @@ and GitOps. Use it for:
 - **TLS and PKI.** cert-manager with a local CA: issuing certificates for
   ingresses and services, trust distribution to pods (`lab-ca` store), mTLS
   experiments.
-- **CI/CD end to end.** With a free GitHub organization: build, publish,
-  deploy through GitOps, self-hosted runners; see [docs/cicd.md](docs/cicd.md).
-- **GitOps and supply chain.** Argo CD syncs everything from Git: drift and
-  self-heal, sync waves, signed images and admission policies (Kyverno or
-  Gatekeeper on top), what an attacker with write access to the repo can do.
+- **Supply chain of the platform itself.** Argo CD syncs the platform from
+  Git too: sync waves, what an attacker with write access to the repo can do.
 - **Databases.** One PostgreSQL via CloudNativePG with per-service roles:
   credentials from Vault, TLS to the database, least-privilege roles.
 - **Scheduling and node topics**, with `agents` set (see
@@ -241,10 +246,36 @@ on your network could initialize it first; the guard above turns that into a
 `down`/`up`, not a takeover. The root token is kept and reused by `up`/`start`
 rather than revoked after bootstrap, and `./lab creds` prints it for the UI.
 
-## Heavier alternative
+## Which lab when
 
-For a multi-node cluster on real VMs (kubeadm, HAProxy in front, Multipass or
-Vagrant), see [k8s-vm-lab](https://github.com/denyall-dev/k8s-vm-lab).
+Two labs, same idea (a platform from Git, secrets from Vault), different depth.
+Rule of thumb: start with **k8s-lab**; take **k8s-vm-lab** when the topic is
+the nodes or the control plane themselves.
+
+| You want to learn or show | k8s-lab (k3d in Docker) | k8s-vm-lab (kubeadm on VMs) |
+| --- | --- | --- |
+| A full CI/CD pipeline with a free GitHub org: code → CI → image → GitOps → running app | **yes**, wired: `./lab apps`, `deploy-key`, `runner` ([docs/cicd.md](docs/cicd.md)) | Argo CD is there, the pipeline is not wired |
+| DevSecOps on that pipeline: scanning, SBOM, signing, admission policies, attacks on CI | **yes** | possible, more manual |
+| Identity and authorization: OIDC, token exchange, workload identity, OpenFGA | **yes**, Keycloak and OpenFGA included, HTTPS | no Keycloak/OpenFGA |
+| Secrets: Vault + External Secrets | yes | yes |
+| TLS and PKI: cert-manager, local CA, mTLS | **yes** | HTTP only |
+| Scheduling, drains, node failure, NetworkPolicy across nodes | yes, with `agents` (nodes are containers) | **yes**, real VMs |
+| kubelet, API server, etcd flags; audit logs; encryption at rest; kube-bench | no | **yes** |
+| Kernel, AppArmor/seccomp, containerd, what a privileged pod reaches on a host | no (one shared kernel) | **yes** |
+| Load balancer, NFS, a database outside the cluster | no | **yes** (HAProxy, NFS, PostgreSQL VMs) |
+| Metrics and alerts: Prometheus, Grafana | no | **yes** |
+| CKA/CKS practice: kubeadm upgrade, etcd restore, broken node | no | **yes** |
+| A talk or workshop demo on a laptop | **yes**: about 40 s from stopped to ready | slow: minutes, `sudo` after each VM restart |
+
+What they cost on an Apple Silicon Mac, idle:
+
+| | k8s-lab | k8s-vm-lab |
+| --- | --- | --- |
+| RAM | Docker Desktop with ≥ 6 GB; measured 7.4 GB in its VM (one node) | about 11 GB for four VMs |
+| CPU | about 0.4 core | about 1 core |
+| Disk | about 2 GB | about 18 GB |
+| First start | about 8 minutes, one command | about 10 minutes, Terraform, `sudo` |
+| Needs | Docker | Multipass (or Vagrant/VirtualBox), Terraform, `sudo` |
 
 ## License
 
