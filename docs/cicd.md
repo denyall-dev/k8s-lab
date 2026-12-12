@@ -13,7 +13,7 @@ you can learn on it.
 
 ```mermaid
 flowchart LR
-  dev([you]) -->|git push| app
+  dev([you]) -->|pull request| app
   subgraph gh["GitHub: your free organization"]
     app["sample-app<br/>code + CI"]
     dep["deployment<br/>what runs (GitOps)"]
@@ -28,7 +28,8 @@ flowchart LR
     end
   end
   app -->|"CI: test, build, push image"| reg
-  app -->|"CI: commit new tag<br/>(deploy key)"| dep
+  app -->|"CI after merge: propose tag<br/>on deploy/app (deploy key)"| dep
+  dep -->|"promote: PR deploy: app tag,<br/>merged"| dep
   argo -->|pull, every 3 min| dep
   argo -->|pull| k8srepo["denyall-dev/k8s-lab<br/>platform/"]
   argo --> platform
@@ -37,15 +38,25 @@ flowchart LR
   runner -. runs jobs of private repos .- app
 ```
 
-1. You push to `sample-app`. GitHub Actions tests it, builds an image and pushes
-   it to GitHub's container registry (GHCR) as `ghcr.io/<org>/sample-app:<sha>`.
-2. The same workflow commits the new tag to your `deployment` repository. It can
-   do that with a **deploy key**: an SSH key that may write to that one
-   repository and nothing else.
-3. Argo CD in your lab watches `deployment`. Every directory under `apps/`
-   becomes an Application; it sees the commit and rolls out the new image.
-4. CI never talks to the cluster. The cluster pulls; nothing outside can push
+1. You change `sample-app` through a **pull request**. Its checks, `test` and
+   `image` (the image is built, not published), must pass; you squash-merge.
+   Nobody pushes to `main`: a ruleset (`./lab protect`) refuses it.
+2. The merge runs CI on `main`: tests, an image pushed to GitHub's container
+   registry (GHCR) as `ghcr.io/<org>/sample-app:<sha>`.
+3. CI does not write to `deployment`'s `main` either. With a **deploy key**
+   (an SSH key for that one repository) it force-pushes the branch
+   `deploy/sample-app` with the new tag: a *proposal*.
+4. The `promote` workflow in `deployment` takes only the image name and tag
+   from the proposal, checks them, applies them to the current `main`, renders
+   the app, and opens the pull request `deploy: sample-app <sha>`. It merges it
+   right away, or leaves it for a person when `AUTO_MERGE` is `false`.
+5. Argo CD in your lab watches `deployment`. Every directory under `apps/`
+   becomes an Application; it sees the merge and rolls out the new image.
+6. CI never talks to the cluster. The cluster pulls; nothing outside can push
    into it. That is the GitOps model, and it is why a laptop behind NAT works.
+
+Every change to what runs, by a person or by CI, is a pull request in
+`deployment`: reviewable, revertable, and a record of who deployed what.
 
 Two levels of GitOps run side by side: the **platform** (`platform/` in
 k8s-lab, the same for everyone) and **your apps** (your `deployment`
@@ -114,13 +125,14 @@ Replace `alice-lab` with your organization's name everywhere below.
 a name, a contact email, **My personal account**, accept the terms. Use a
 lowercase name: GHCR image names must be lowercase.
 
-A new organization starts with two settings closed that this pipeline needs.
-Open both once:
+A new organization starts with three settings closed that this pipeline needs.
+Open them once:
 
 | Setting | Why | How |
 | --- | --- | --- |
 | Deploy keys | CI pushes to `deployment` with a deploy key | `gh api -X PATCH orgs/alice-lab -F deploy_keys_enabled_for_repositories=true`, or Organization settings → Repository → Deploy keys |
 | Public packages | the cluster pulls the image without credentials | Organization settings → **Packages** → Package creation → tick **Public** → Save (browser only; there is no API for it) |
+| Actions may create pull requests | `promote` turns CI's proposals into pull requests | `gh api -X PUT orgs/alice-lab/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`, or Organization settings → Actions → General |
 
 Then tell the lab which organization is yours, in `lab.local.ini` of your
 k8s-lab checkout:
@@ -141,17 +153,29 @@ gh repo create alice-lab/deployment --public --template denyall-dev/deployment
 right away: tests, an image `ghcr.io/alice-lab/sample-app:<sha>`, and a deploy
 job that only says *No DEPLOY_KEY secret* for now. That is expected.
 
-### 3. Let sample-app's CI write to deployment
+### 3. Protect main, and let sample-app's CI propose deployments
 
 ```sh
+./lab protect sample-app deployment
 ./lab deploy-key sample-app
 ```
 
-This generates an SSH key pair in a temporary directory, adds the public key to
-`alice-lab/deployment` as a deploy key with write access, and stores the
-private key as the Actions secret `DEPLOY_KEY` of `alice-lab/sample-app`. No
-copy stays on your machine. Run it again to rotate; with several apps, name
-them all: `./lab deploy-key sample-app billing`.
+`./lab protect` adds the ruleset *protect main* to both repositories (GitHub
+does not copy rules from a template): changes reach `main` only as a
+squash-merged pull request; no force push, no deletion; `sample-app` requires
+its `test` and `image` checks. Organization owners may bypass the rules for a
+pull request (never for a push). `deployment` requires no checks: the pull
+requests `promote` opens are made with the workflow's own token, on which
+GitHub starts no workflow, so a required check would never report; `promote`
+renders the app itself before it opens one.
+
+`./lab deploy-key` generates an SSH key pair in a temporary directory, adds the
+public key to `alice-lab/deployment` as a deploy key with write access, and
+stores the private key as the Actions secret `DEPLOY_KEY` of
+`alice-lab/sample-app`. No copy stays on your machine. Run it again to rotate;
+with several apps, name them all: `./lab deploy-key sample-app billing`. The
+key can write to the repository, but `main` is protected, so all it can do is
+push `deploy/sample-app`, and from that `promote` takes two values.
 
 Why a deploy key and not a personal access token: it is scoped to one
 repository, belongs to no person, and is created without a browser. A token
@@ -164,8 +188,10 @@ gh workflow run ci -R alice-lab/sample-app
 gh run watch -R alice-lab/sample-app          # about 1.5 minutes
 ```
 
-The deploy job now commits `deploy: sample-app <sha>` to `alice-lab/deployment`,
-setting `newName`/`newTag` in `apps/sample-app/kustomization.yaml`.
+The deploy job pushes `deploy/sample-app` to `alice-lab/deployment`; its
+`promote` workflow opens and merges the pull request `deploy: sample-app <sha>`,
+which sets `newName`/`newTag` in `apps/sample-app/kustomization.yaml`
+(`gh pr list -R alice-lab/deployment --state merged`).
 
 A new package is **private**, whatever the repository's visibility. Make it
 public once: github.com/orgs/alice-lab/packages/container/sample-app/settings
@@ -194,18 +220,33 @@ curl --cacert ~/.local/share/k8s-lab/ca/ca.crt https://sample-app.127.0.0.1.nip.
 # {"service":"sample-app","version":"<sha>"}
 ```
 
-### 6. The loop
+### 6. The loop: a pull request to a running change
 
-Change `main.go`, push. CI takes about 1.5 minutes, Argo CD notices the new
-commit in `deployment` within its 3-minute poll, and the version in the reply
-changes. To skip the wait:
+```sh
+gh repo clone alice-lab/sample-app && cd sample-app
+git switch -c feat/greeting
+# edit main.go
+go test ./...
+git commit -am "feat: greeting" && git push -u origin feat/greeting
+gh pr create --fill
+gh pr checks --watch                 # test, image: about 1.5 minutes
+gh pr merge --squash --delete-branch
+```
+
+The merge runs CI on `main` (about 1.5 minutes), which proposes the new image;
+`promote` merges `deploy: sample-app <sha>` in `deployment`; Argo CD notices it
+within its 3-minute poll, and the version in the reply changes. To skip the
+wait:
 
 ```sh
 kubectl --context k3d-k8s-lab -n argocd annotate application app-sample-app \
   argocd.argoproj.io/refresh=normal --overwrite
 ```
 
-Rolling back is `git revert` of the `deploy:` commit in `deployment`.
+Rolling back is a pull request too: `git revert` the `deploy:` commit in
+`deployment`. For a manual gate, as for production, set
+`gh variable set AUTO_MERGE --body false -R alice-lab/deployment`: the
+`deploy:` pull requests then wait until someone merges them.
 
 ### Track B: private repositories and your own runners
 
@@ -300,8 +341,10 @@ which is how the labs on [denyall.dev](https://denyall.dev) are written.
 | --- | --- | --- |
 | Platform | `denyall-dev/k8s-lab`, `platform/` | Argo CD Application `root`, created by `./lab up` |
 | Your apps | `[apps] repo_url`, `apps/*` | ApplicationSet `apps`, one Application `app-<dir>` per directory, namespace `<dir>` |
-| App CI | `sample-app/.github/workflows/ci.yml` | test → image → commit tag; `RUNS_ON` picks the runner |
-| CI → deployment | deploy key | `./lab deploy-key <app>`; secret `DEPLOY_KEY` in the app repo |
+| App CI | `sample-app/.github/workflows/ci.yml` | pull request: test, image build; main: test → image → propose on `deploy/<app>`; `RUNS_ON` picks the runner |
+| CI → deployment | deploy key | `./lab deploy-key <app>`; secret `DEPLOY_KEY` in the app repo; can only push `deploy/<app>` once `main` is protected |
+| Promotion | `deployment/.github/workflows/promote.yml` | `deploy/<app>` → pull request `deploy: <app> <tag>`, merged unless `AUTO_MERGE=false` |
+| Rules | ruleset *protect main* | `./lab protect <repo>…`: pull request only, squash, required checks |
 | Images | GHCR `ghcr.io/<org>/<app>` | public package for Track A |
 | Runners | containers `k8s-lab-runner-<host>[-N]` | `./lab runner`, registered to `[github] org`, refuse public-repo groups |
 | TLS for apps | cert-manager `local-ca` ClusterIssuer | annotate the Ingress, as `apps/sample-app/ingress.yaml` does |
@@ -320,9 +363,17 @@ which is how the labs on [denyall.dev](https://denyall.dev) are written.
   set 65532 in both.
 - **The deploy job says "No DEPLOY_KEY secret":** run `./lab deploy-key sample-app`.
 - **`./lab deploy-key` says deploy keys are turned off:** step 1.
+- **`deploy/sample-app` exists but no `deploy:` pull request:** the `promote`
+  run in `deployment` says why: Actions may not create pull requests (step 1),
+  the image is not in `ghcr.io/<org>`, or the tag is `latest` or malformed.
+- **A `deploy:` pull request stays open:** `AUTO_MERGE` is `false`, or a rule
+  requires a review or a check; merge it yourself (`gh pr merge --squash`).
+- **`./lab protect` says the repository is private:** a free organization has
+  rulesets on public repositories only.
+- **A push to main is rejected with GH013:** that is the ruleset; open a pull request.
 - **Public is greyed out in the package's Change visibility:** step 1, public packages.
-- **The deploy job fails on push:** the key lacks write access or is on another
-  repository; run `./lab deploy-key sample-app` again.
+- **The deploy job fails to push `deploy/sample-app`:** the key lacks write
+  access or is on another repository; run `./lab deploy-key sample-app` again.
 - **No `app-…` Applications:** `[apps] repo_url` is empty or wrong; fix it and
   run `./lab apps`. A private repository needs `auth = gh` under `[apps]`.
 - **A new version takes minutes to appear:** Argo CD polls every 3 minutes;
