@@ -21,6 +21,19 @@ Changes come in through pull requests, from a fork or a branch.
 
    The `pr-title` check fails a title without one of these types.
 
+`main` is protected by a ruleset: changes reach it only through a squash-merged
+pull request whose required checks pass (`conventional` (PR title) and `unit`); no direct
+pushes, force pushes or deletion.
+
 Releases are made by release-please: it keeps a "release" pull request up to
 date with the next version and the changelog, and a maintainer merges it to
 publish. See [Versions and releases](README.md#versions-and-releases).
+
+For maintainers: GitHub does not run workflows on a pull request opened with
+the workflow's own token, so the release pull request never gets the required
+checks. Merge it as an organization owner, bypassing the rules (the bypass
+works for pull requests only, never for a direct push):
+
+```sh
+gh pr merge <number> --squash --admin
+```
