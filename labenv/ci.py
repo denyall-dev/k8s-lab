@@ -33,6 +33,13 @@ def deploy_key(cfg: Config, app_repos: List[str]) -> None:
     apps = [r if "/" in r else f"{cfg.github_org}/{r}" for r in app_repos]
     step(f"Deploy key: {', '.join(apps)} may push to {deployment}, and to nothing else")
     require_tools("gh", "ssh-keygen")
+    owner = deployment.split("/")[0]
+    enabled = run(["gh", "api", f"orgs/{owner}", "--jq", ".deploy_keys_enabled_for_repositories"], check=False)
+    if enabled.returncode == 0 and enabled.stdout.strip() == "false":
+        raise LabError(f"Deploy keys are turned off in the organization {owner} (new organizations "
+                       "start that way). Turn them on: Organization settings > Repository > "
+                       "Deploy keys > Enabled, or:\n"
+                       f"  gh api -X PATCH orgs/{owner} -F deploy_keys_enabled_for_repositories=true")
     with tempfile.TemporaryDirectory() as tmp:
         key = Path(tmp) / "deploy_key"
         run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"ci -> {deployment}", "-f", str(key)])

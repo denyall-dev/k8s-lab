@@ -199,7 +199,10 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
             "stringData": {"url": cfg.apps_repo_url, "username": "x-access-token",
                            "password": out(["gh", "auth", "token"])},
         })
-    elif cfg.apps_auth != "none":
+    elif cfg.apps_auth == "none":
+        # A repository made public again: drop the token a private one needed.
+        kube.kubectl("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
+    else:
         raise LabError(f"[apps] auth must be none or gh, not {cfg.apps_auth!r}")
     objects.append({
         "apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet",

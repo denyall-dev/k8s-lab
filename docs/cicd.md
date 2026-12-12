@@ -66,6 +66,7 @@ GitHub Free for organizations, as documented on
 | Environments, protection rules, environment secrets | yes | no ([environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment)) |
 | Secret scanning, push protection, code scanning (CodeQL) | yes | no |
 | Dependency graph, Dependabot alerts and updates | yes | yes |
+| Organization variables and secrets | yes | **not passed to runs** (observed; set them per repository) |
 | Runner groups | only the Default group ([runner groups](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/managing-access-to-self-hosted-runners-using-groups)) | |
 
 The conclusion for a learning setup: **make your repositories public.** On a
@@ -89,10 +90,10 @@ That gives two ways to run the pipeline:
 | | Track A: public (recommended) | Track B: private |
 | --- | --- | --- |
 | Repositories | public | private |
-| Runs CI | GitHub-hosted runners, free | `./lab runner` on your laptop (free, unlimited) |
+| Runs CI | GitHub-hosted runners, free | `./lab runner` on your laptop (free, unlimited), `RUNS_ON` set per repository |
 | Security features | rulesets, environments, secret scanning, CodeQL | Dependabot only |
 | Argo CD reads `deployment` | without credentials | with your `gh` token (`[apps] auth = gh`) |
-| Cluster pulls images | public package, without credentials | needs registry credentials (not automated yet) |
+| Cluster pulls images | public package, without credentials | public package still works; a private one needs a pull secret (not automated yet) |
 
 Track B is how teams with private code often work, and the runner on your
 laptop is itself a topic: what a compromised job can reach from it.
@@ -100,13 +101,29 @@ laptop is itself a topic: what a compromised job can reach from it.
 ## Set it up
 
 You need: k8s-lab running (`./lab up`, see the [README](../README.md)), the
-GitHub CLI logged in (`gh auth login`), and a GitHub account.
+GitHub CLI logged in (`gh auth login`), and a GitHub account. Everything below
+was run end to end on 2026-12-12 in the organization
+[denyall-lab-demo](https://github.com/denyall-lab-demo), on an Apple Silicon Mac.
+Allow about 20 minutes the first time.
+
+Replace `alice-lab` with your organization's name everywhere below.
 
 ### 1. Create a free organization
 
-[github.com/organizations/plan](https://github.com/organizations/plan) →
-**Free**. Pick a lowercase name (image names in GHCR must be lowercase), for
-example `alice-lab`. Then in `lab.local.ini` in your k8s-lab checkout:
+[github.com/account/organizations/new?plan=free](https://github.com/account/organizations/new?plan=free):
+a name, a contact email, **My personal account**, accept the terms. Use a
+lowercase name: GHCR image names must be lowercase.
+
+A new organization starts with two settings closed that this pipeline needs.
+Open both once:
+
+| Setting | Why | How |
+| --- | --- | --- |
+| Deploy keys | CI pushes to `deployment` with a deploy key | `gh api -X PATCH orgs/alice-lab -F deploy_keys_enabled_for_repositories=true`, or Organization settings → Repository → Deploy keys |
+| Public packages | the cluster pulls the image without credentials | Organization settings → **Packages** → Package creation → tick **Public** → Save (browser only; there is no API for it) |
+
+Then tell the lab which organization is yours, in `lab.local.ini` of your
+k8s-lab checkout:
 
 ```ini
 [github]
@@ -120,23 +137,11 @@ gh repo create alice-lab/sample-app --public --template denyall-dev/sample-app
 gh repo create alice-lab/deployment --public --template denyall-dev/deployment
 ```
 
-(or **Use this template** on GitHub). In your `deployment`, change
-`newName:` in `apps/sample-app/kustomization.yaml` to
-`ghcr.io/alice-lab/sample-app`; the first CI run does it for you anyway.
+(or **Use this template** on GitHub). Creating `sample-app` starts its CI
+right away: tests, an image `ghcr.io/alice-lab/sample-app:<sha>`, and a deploy
+job that only says *No DEPLOY_KEY secret* for now. That is expected.
 
-### 3. Point the lab at your deployment repository
-
-```ini
-# lab.local.ini
-[apps]
-repo_url = https://github.com/alice-lab/deployment.git
-```
-
-```sh
-./lab apps     # or ./lab up: creates the ApplicationSet `apps`
-```
-
-### 4. Let sample-app's CI write to deployment
+### 3. Let sample-app's CI write to deployment
 
 ```sh
 ./lab deploy-key sample-app
@@ -145,30 +150,62 @@ repo_url = https://github.com/alice-lab/deployment.git
 This generates an SSH key pair in a temporary directory, adds the public key to
 `alice-lab/deployment` as a deploy key with write access, and stores the
 private key as the Actions secret `DEPLOY_KEY` of `alice-lab/sample-app`. No
-copy stays on your machine. Run it again to rotate.
+copy stays on your machine. Run it again to rotate; with several apps, name
+them all: `./lab deploy-key sample-app billing`.
 
 Why a deploy key and not a personal access token: it is scoped to one
 repository, belongs to no person, and is created without a browser. A token
 would carry your identity and, unless carefully scoped, more access.
 
-### 5. Push and watch
+### 4. Run CI and make the image public
 
 ```sh
-gh workflow run ci -R alice-lab/sample-app     # or push a commit
-gh run watch -R alice-lab/sample-app
+gh workflow run ci -R alice-lab/sample-app
+gh run watch -R alice-lab/sample-app          # about 1.5 minutes
 ```
 
-The first run publishes `ghcr.io/alice-lab/sample-app`. New container packages
-are **private** by default: on GitHub, open the package → **Package settings**
-→ **Change visibility** → Public, once (Track A). Then:
+The deploy job now commits `deploy: sample-app <sha>` to `alice-lab/deployment`,
+setting `newName`/`newTag` in `apps/sample-app/kustomization.yaml`.
+
+A new package is **private**, whatever the repository's visibility. Make it
+public once: github.com/orgs/alice-lab/packages/container/sample-app/settings
+→ Danger Zone → **Change visibility** → Public → type `sample-app` → confirm.
+(If Public is greyed out, step 1's package setting is still closed.) It stays
+public for every later version.
+
+### 5. Point the lab at your deployment repository
+
+```ini
+# lab.local.ini
+[apps]
+repo_url = https://github.com/alice-lab/deployment.git
+```
 
 ```sh
-./lab status                                   # app-sample-app Synced/Healthy
+./lab apps     # also done by every ./lab up
+```
+
+This creates the Argo CD ApplicationSet `apps`; `apps/sample-app/` becomes the
+Application `app-sample-app` in namespace `sample-app`. Then:
+
+```sh
+kubectl --context k3d-k8s-lab -n argocd get application app-sample-app   # Synced Healthy
 curl --cacert ~/.local/share/k8s-lab/ca/ca.crt https://sample-app.127.0.0.1.nip.io/
+# {"service":"sample-app","version":"<sha>"}
 ```
 
-returns `{"service":"sample-app","version":"<sha>"}`. Change the code, push, and
-the version changes within a few minutes.
+### 6. The loop
+
+Change `main.go`, push. CI takes about 1.5 minutes, Argo CD notices the new
+commit in `deployment` within its 3-minute poll, and the version in the reply
+changes. To skip the wait:
+
+```sh
+kubectl --context k3d-k8s-lab -n argocd annotate application app-sample-app \
+  argocd.argoproj.io/refresh=normal --overwrite
+```
+
+Rolling back is `git revert` of the `deploy:` commit in `deployment`.
 
 ### Track B: private repositories and your own runners
 
@@ -177,17 +214,34 @@ gh repo edit alice-lab/sample-app --visibility private --accept-visibility-chang
 gh repo edit alice-lab/deployment --visibility private --accept-visibility-change-consequences
 gh auth refresh -h github.com -s admin:org     # registering org runners needs it
 ./lab runner                                    # one runner container; --count 3 for more
-gh variable set RUNS_ON --body self-hosted --org alice-lab --visibility private
+gh variable set RUNS_ON --body self-hosted -R alice-lab/sample-app
 ```
 
-and in `lab.local.ini` set `[apps] auth = gh`, then `./lab apps`. The runner is a
-Linux container named `k8s-lab-runner-<host>` with labels
-`self-hosted,linux,lab`; `./lab runner-status` shows it, `./lab stop`/`start`
-stop and start it with the lab, `./lab runner-remove` deregisters it.
+and in `lab.local.ini` add `auth = gh` under `[apps]`, then `./lab apps`
+(Argo CD then reads `deployment` with your `gh` token).
 
-Pulling private images into the cluster is not automated yet: until it is, keep
-the package public or add an image pull secret yourself (that is a lab of its
-own: registry credentials in Vault, delivered by ESO).
+Set `RUNS_ON` **on the repository**, not on the organization. On a free
+organization, private repositories do not get organization variables or
+secrets: `gh variable set --org … --visibility private` succeeds and the API
+even lists the variable for the repository, but runs never see it, and the
+jobs quietly go to GitHub-hosted runners. (Observed in the demo run; the same
+holds for organization secrets, which is why `./lab deploy-key` sets a
+repository secret.)
+
+The runner is a Linux container named `k8s-lab-runner-<host>` with labels
+`self-hosted,linux,lab` (GitHub adds the architecture, e.g. `ARM64`).
+`./lab runner-status` shows it, `./lab stop`/`start` stop and start it with the
+lab, `./lab runner-remove` deregisters it. Jobs reach your Docker through the
+socket, so the image build runs on your laptop.
+
+Images: a package made public in step 4 stays public when the repository turns
+private, so the cluster still pulls it. Pulling a private image needs an image
+pull secret, which is not automated yet; that is a lab of its own (registry
+credentials in Vault, delivered by ESO).
+
+Back to Track A: make both repositories public, `gh variable delete RUNS_ON -R
+alice-lab/sample-app`, remove `auth = gh` from `[apps]` and run `./lab apps`
+(it deletes the stored token), and `./lab runner-remove`.
 
 ## What you can learn on it
 
@@ -254,15 +308,29 @@ which is how the labs on [denyall.dev](https://denyall.dev) are written.
 
 ## Troubleshooting
 
-- **`app-sample-app` is Degraded, pods in `ImagePullBackOff`:** the package is
-  still private. Make it public (step 5) or add a pull secret.
-- **CI's deploy job says "No DEPLOY_KEY secret":** run `./lab deploy-key sample-app`.
-- **Deploy job fails on push:** the deploy key was added without write access,
-  or to another repository. Run `./lab deploy-key sample-app` again.
+- **`app-sample-app` Degraded, pods in `ImagePullBackOff`:**
+  `kubectl --context k3d-k8s-lab -n sample-app describe pod` says why.
+  - *401/403 or not found*: the package is still private (step 4).
+  - *no match for platform in manifest*: the image was built for one
+    architecture only; the template builds `linux/amd64,linux/arm64`, keep it.
+  - image `ghcr.io/denyall-dev/sample-app:latest`: the template's placeholder;
+    CI has not deployed yet (steps 3 and 4).
+- **`CreateContainerConfigError` … *image has non-numeric user*:** `runAsNonRoot`
+  needs a numeric `USER` in the image or `runAsUser` in the pod; the templates
+  set 65532 in both.
+- **The deploy job says "No DEPLOY_KEY secret":** run `./lab deploy-key sample-app`.
+- **`./lab deploy-key` says deploy keys are turned off:** step 1.
+- **Public is greyed out in the package's Change visibility:** step 1, public packages.
+- **The deploy job fails on push:** the key lacks write access or is on another
+  repository; run `./lab deploy-key sample-app` again.
 - **No `app-…` Applications:** `[apps] repo_url` is empty or wrong; fix it and
-  run `./lab apps`. A private repository needs `[apps] auth = gh`.
+  run `./lab apps`. A private repository needs `auth = gh` under `[apps]`.
+- **A new version takes minutes to appear:** Argo CD polls every 3 minutes;
+  see step 6 to refresh now.
 - **`./lab runner` refuses:** it needs `gh auth refresh -s admin:org`, and the
   Default runner group must not allow public repositories.
+- **Jobs run on GitHub-hosted runners despite `RUNS_ON`:** the variable is set
+  on the organization; set it on the repository (Track B).
 - **Jobs wait for a runner forever:** `RUNS_ON` is `self-hosted` but no runner
-  is online (`./lab runner-status`), or the repository is public and the group
-  does not allow it, which is the point.
+  is online (`./lab runner-status`), or the repository is public and the
+  runner group does not allow it, which is the point.
