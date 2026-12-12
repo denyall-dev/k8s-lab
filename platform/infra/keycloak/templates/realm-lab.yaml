@@ -1,0 +1,14 @@
+# Realm `lab`: an empty realm for the labs to add clients and users to.
+# OpenFGA trusts tokens from it (root/templates/openfga.yaml).
+#
+# KeycloakRealmImport creates the realm once and never updates an existing one;
+# change the live realm in the admin console or the Admin API.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: lab
+spec:
+  keycloakCRName: keycloak
+  realm:
+    realm: lab
+    enabled: true

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: openfga-extras
+description: Deployed beside the official OpenFGA chart in the openfga Application; the lab CA certificate OpenFGA trusts.
+version: 0.1.0

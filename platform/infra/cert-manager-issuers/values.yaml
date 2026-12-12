@@ -1,0 +1,5 @@
+clusterIssuer: local-ca
+# Secret in the cert-manager namespace holding the root CA (tls.crt, tls.key).
+# Created by ./lab from a CA kept on the developer's
+# machine, so the CA survives cluster re-creation and is trusted only once.
+caSecret: local-ca

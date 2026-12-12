@@ -1,0 +1,12 @@
+# The lab CA certificate for OpenFGA's calls to the issuer (infra/openfga/values.yaml).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: lab-ca
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: ClusterSecretStore, name: lab-ca }
+  target: { name: lab-ca, creationPolicy: Owner }
+  data:
+    - secretKey: ca.crt
+      remoteRef: { key: keycloak-lab-ca, property: ca.crt }

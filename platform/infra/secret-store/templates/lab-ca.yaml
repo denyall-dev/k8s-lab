@@ -1,0 +1,70 @@
+{{- /*
+The lab CA certificate (public) for workloads that call https://<service>.<domain>
+and must trust it: ClusterSecretStore lab-ca copies `ca.crt` of the
+CA-only Secret keycloak/keycloak-lab-ca (infra/keycloak/templates/lab-ca.yaml)
+into the namespaces listed here. It reads through the Kubernetes API as a
+ServiceAccount that may get that one Secret and nothing else; its token Secret
+is filled by Kubernetes, never by git.
+*/}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-ca-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab-ca-reader-token
+  annotations:
+    kubernetes.io/service-account.name: lab-ca-reader
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-ca-reader
+  namespace: {{ .Values.labCa.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.labCa.secret }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-ca-reader
+  namespace: {{ .Values.labCa.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-ca-reader
+subjects:
+  - kind: ServiceAccount
+    name: lab-ca-reader
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: lab-ca
+spec:
+  conditions:
+    - namespaces: {{ toJson .Values.labCa.consumers }}
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .Values.labCa.namespace }}
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          namespace: {{ .Release.Namespace }}
+          key: ca.crt
+      auth:
+        token:
+          bearerToken:
+            name: lab-ca-reader-token
+            namespace: {{ .Release.Namespace }}
+            key: token

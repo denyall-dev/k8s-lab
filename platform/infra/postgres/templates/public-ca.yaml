@@ -1,0 +1,110 @@
+{{- /*
+CloudNativePG signs the server certificate with its own CA, Secret pg-ca, which also
+holds the CA's private key (and the CA is the cluster's client CA too, so the key could
+mint a streaming_replica client certificate). A consumer that verifies the server
+(sslmode=verify-full) needs only ca.crt. External Secrets copies that one key, inside
+this namespace, into Secret pg-ca-public; consumers may get pg-ca-public and never pg-ca.
+CNPG renews pg-ca before it expires; the copy follows within refreshInterval.
+*/}}
+{{- if .Values.publicCaReaders }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pg-ca-copier
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-ca-copier-token
+  annotations:
+    kubernetes.io/service-account.name: pg-ca-copier
+    argocd.argoproj.io/sync-wave: "-1"
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-copier
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [pg-ca]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-copier
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-copier
+subjects:
+  - kind: ServiceAccount
+    name: pg-ca-copier
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: pg-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .Release.Namespace }}
+      server:
+        url: https://kubernetes.default.svc
+        caProvider: { type: ConfigMap, name: kube-root-ca.crt, key: ca.crt }
+      auth:
+        token:
+          bearerToken: { name: pg-ca-copier-token, key: token }
+---
+# pg-ca exists only once the Cluster is up: a later wave, so a first sync does not see it Degraded.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pg-ca-public
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: SecretStore, name: pg-ca }
+  target: { name: pg-ca-public, creationPolicy: Owner }
+  data:
+    - secretKey: ca.crt
+      remoteRef: { key: pg-ca, property: ca.crt }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pg-ca-public-reader
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [pg-ca-public]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pg-ca-public-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pg-ca-public-reader
+subjects:
+  {{- range .Values.publicCaReaders }}
+  - kind: ServiceAccount
+    name: {{ .serviceAccount }}
+    namespace: {{ .namespace }}
+  {{- end }}
+{{- end }}

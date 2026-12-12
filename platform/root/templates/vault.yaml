@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vault
+  sources:
+    - repoURL: https://helm.releases.hashicorp.com
+      chart: vault
+      targetRevision: {{ .Values.versions.vault }}
+      helm:
+        valueFiles:
+          - $values/{{ .Values.path }}/infra/vault/values.yaml
+        valuesObject:
+          server:
+            image:
+              tag: {{ .Values.versions.vaultImage | quote }}
+            ingress:
+              annotations:
+                cert-manager.io/cluster-issuer: {{ .Values.clusterIssuer }}
+              hosts:
+                - host: vault.{{ .Values.domain }}
+              tls:
+                - secretName: vault-tls
+                  hosts:
+                    - vault.{{ .Values.domain }}
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.targetRevision }}
+      ref: values
+  {{- include "platform.syncPolicy" . | nindent 2 }}

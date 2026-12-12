@@ -1,0 +1,10 @@
+* text=auto
+*.md text eol=lf
+*.json text eol=lf
+*.mjs text eol=lf
+*.yml text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+# The launcher's shebang breaks with CRLF (core.autocrlf=true on Windows).
+lab text eol=lf
+*.cmd text eol=crlf

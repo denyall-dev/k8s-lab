@@ -1,0 +1,19 @@
+#!/bin/sh
+''':'
+# sh finds a Python 3.9+ and runs this file with it; Python reads these lines as a string.
+# Windows ships a `python3` that only opens the Microsoft Store, so each candidate is tried.
+for py in python3 python; do
+  "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1 && exec "$py" "$0" "$@"
+done
+echo "lab: needs Python 3.9 or newer as python3 or python on PATH" >&2
+exit 1
+'''
+"""Local Kubernetes lab: ./lab --help"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from labenv.cli import main  # noqa: E402
+
+sys.exit(main())

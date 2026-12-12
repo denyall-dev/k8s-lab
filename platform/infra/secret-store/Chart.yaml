@@ -1,0 +1,4 @@
+apiVersion: v2
+name: secret-store
+description: ClusterSecretStore through which every service reads secrets from Vault, and the identity it logs in to Vault with.
+version: 0.1.0

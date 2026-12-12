@@ -1,0 +1,54 @@
+# Chart hashicorp/vault. Image tag, host and issuer are injected by
+# root/templates/vault.yaml. Vault is initialized and unsealed by
+# `./lab up`, never from here; nothing in
+# this repository holds an unseal key or a token.
+global:
+  tlsDisable: true          # TLS terminates at the ingress, as for Keycloak
+injector:
+  enabled: false            # services get secrets through ESO, not the agent injector
+csi:
+  enabled: false
+server:
+  updateStrategyType: RollingUpdate   # a chart or image bump restarts Vault; ./lab up unseals it again
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  # Ready means "the Vault process answers HTTP", sealed or not. The chart's
+  # default probe (`vault status`) fails while Vault is sealed or
+  # uninitialized, which keeps the StatefulSet, the vault Application and so
+  # every later sync wave Progressing until someone unseals it; ./lab only does
+  # that after the waves finish. sys/health answers 2xx for these states only
+  # because of the query parameters. Liveness stays off (chart default) so a
+  # sealed Vault is never restarted. See README.md, "Vault health".
+  readinessProbe:
+    enabled: true
+    path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+  livenessProbe:
+    enabled: false
+  dataStorage:
+    enabled: true
+    size: 2Gi
+  auditStorage:
+    enabled: false
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+  dev:
+    enabled: false
+  ha:
+    enabled: false
+  standalone:
+    enabled: true
+    # One server with integrated (Raft) storage on the data PVC.
+    config: |-
+      ui = true
+      disable_mlock = true
+      listener "tcp" {
+        tls_disable = 1
+        address = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+      storage "raft" {
+        path = "/vault/data"
+        node_id = "vault-0"
+      }

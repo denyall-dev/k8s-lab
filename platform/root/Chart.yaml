@@ -1,0 +1,5 @@
+apiVersion: v2
+name: platform
+description: App-of-apps. The root Application (created by ./lab up) renders this chart; every child Application gets repoURL, revision and domain from here, so nothing below hardcodes a repository or a hostname.
+type: application
+version: 0.1.0

@@ -1,0 +1,7 @@
+# Chart external-secrets/external-secrets. CRDs come with the chart.
+serviceAccount:
+  name: external-secrets    # fixed, so infra/secret-store can bind a Role to it
+rbac:
+  # The chart default lets ESO mint a token for any ServiceAccount in the
+  # cluster. infra/secret-store grants it only the one it logs in to Vault as.
+  serviceAccountTokenCreate: false

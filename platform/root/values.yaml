@@ -1,0 +1,17 @@
+# Overridden by the root Application that `./lab up` creates. Defaults exist only so `helm template` works.
+repoURL: https://github.com/denyall-dev/k8s-lab.git
+targetRevision: main
+# Paths below are relative to the repository root.
+path: platform
+domain: 127.0.0.1.nip.io
+clusterIssuer: local-ca
+
+versions:
+  certManager: v1.21.2       # jetstack/cert-manager chart
+  cloudnativePg: 0.29.1      # cnpg/cloudnative-pg chart, operator 1.30.1
+  keycloak: 26.8.1           # keycloak/keycloak-k8s-resources tag = operator = server image
+  openfga: 0.3.16            # openfga/openfga chart, server v1.22.0
+  openfgaImage: v1.22.0@sha256:9cf9a20af32a40434cd3a788c429879439ee9ea9abf65c9c200ee17cd43f769e
+  vault: 0.34.1              # hashicorp/vault chart
+  vaultImage: 2.0.4          # hashicorp/vault server image; bump together with the chart
+  externalSecrets: 2.12.0    # external-secrets/external-secrets chart = operator v2.12.0

@@ -1,0 +1,31 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+spec:
+  instances: {{ .Values.instances }}
+  imageName: {{ .Values.imageName }}
+  storage:
+    size: {{ .Values.storage }}
+  managed:
+    roles:
+      {{- range .Values.databases }}
+      - name: {{ . }}
+        ensure: present
+        login: true
+        # CNPG's webhook defaults these; declaring them keeps Argo CD from
+        # reporting the Cluster as permanently OutOfSync.
+        inherit: true
+        connectionLimit: -1
+        passwordSecret:
+          name: pg-role-{{ . }}
+      {{- end }}
+      {{- range $role, $r := .Values.generatedRoles }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        inherit: true
+        connectionLimit: -1
+        passwordSecret:
+          name: pg-role-{{ $role | replace "_" "-" }}
+      {{- end }}

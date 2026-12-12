@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+# Per-developer overrides and secrets never leave the machine.
+lab.local.ini
+.env

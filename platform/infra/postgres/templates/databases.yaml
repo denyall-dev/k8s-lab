@@ -1,0 +1,12 @@
+{{- range .Values.databases }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ . }}
+spec:
+  cluster:
+    name: pg
+  name: {{ . }}
+  owner: {{ . }}
+{{- end }}

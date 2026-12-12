@@ -1,0 +1,14 @@
+# One PostgreSQL instance shared by every component; each consumer gets its
+# own database and role. Role passwords live in Secrets created outside git
+# (./lab generates them).
+instances: 1
+storage: 5Gi
+imageName: ghcr.io/cloudnative-pg/postgresql:17.11
+databases:
+  - keycloak
+  - openfga
+# Consumers that verify the server certificate (sslmode=verify-full) copy CloudNativePG's CA
+# certificate, never its key: templates/public-ca.yaml publishes ca.crt alone as Secret
+# pg-ca-public, which these ServiceAccounts may get. Example:
+#   - { namespace: my-app, serviceAccount: my-app-db-reader }
+publicCaReaders: []

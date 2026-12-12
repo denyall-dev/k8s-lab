@@ -1,0 +1,89 @@
+"""Run: /usr/bin/python3 -m unittest discover tests"""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from labenv import cli  # noqa: E402
+from labenv.sh import LabError  # noqa: E402
+
+
+class Status(unittest.TestCase):
+    def lines(self, seal):
+        printed = []
+        with mock.patch.object(cli.cluster, "app_states", return_value={"vault": "Synced/Healthy"}), \
+                mock.patch.object(cli.vault, "seal_status", side_effect=seal), \
+                mock.patch.object(cli, "info", side_effect=printed.append), \
+                mock.patch.object(cli, "step"):
+            cli.status(None, None, None)
+        return printed
+
+    def test_sealed_names_the_fix(self):
+        out = self.lines(lambda cfg, timeout_s: {"initialized": True, "sealed": True})
+        self.assertIn("./lab unseal", out[-1])
+        self.assertIn("SEALED", out[-1])
+
+    def test_unsealed(self):
+        self.assertEqual(self.lines(lambda cfg, timeout_s: {"initialized": True, "sealed": False})[-1], "unsealed")
+
+    def test_unreachable_is_reported_not_raised(self):
+        def down(cfg, timeout_s):
+            raise LabError("Vault is not reachable")
+        self.assertIn("not reachable", self.lines(down)[-1])
+
+
+class TrustCa(unittest.TestCase):
+    def test_windows_uses_the_current_user_root_store(self):
+        calls = []
+        with mock.patch.object(cli.platform, "system", return_value="Windows"), \
+                mock.patch.object(cli.secrets, "ensure_ca", return_value=Path("ca.crt")), \
+                mock.patch.object(cli, "run", side_effect=lambda args, **kw: calls.append(args)), \
+                mock.patch.object(cli, "info"), mock.patch.object(cli, "step"):
+            cli.trust_ca(None, None, None)
+        self.assertEqual(calls, [["certutil", "-user", "-addstore", "-f", "Root", "ca.crt"]])
+
+
+class Lifecycle(unittest.TestCase):
+    def test_up_runs_every_step_in_order(self):
+        events = []
+        names = ("preflight", "create_cluster", "configure_dns", "create_secrets", "install_argocd",
+                 "connect_platform_repo", "wait_for_platform")
+        patches = [mock.patch.object(cli.cluster, n, side_effect=lambda *a, n=n: events.append(n)) for n in names]
+        patches += [mock.patch.object(cli.vault, "bootstrap", side_effect=lambda *a: events.append("unseal")),
+                    mock.patch.object(cli.verify, "verify", side_effect=lambda *a: events.append("verify")),
+                    mock.patch.object(cli, "urls")]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        cli.up(None, None, None)
+        self.assertEqual(events, list(names) + ["unseal", "verify"])
+
+
+class PlatformRepo(unittest.TestCase):
+    def applied(self, auth):
+        cfg = SimpleNamespace(repo_url="https://github.com/me/k8s-lab.git", revision="main",
+                              repo_path="platform", repo_auth=auth, domain="127.0.0.1.nip.io")
+        kube = mock.Mock()
+        with mock.patch.object(cli.cluster, "out", return_value="tok"), mock.patch.object(cli.cluster, "step"):
+            cli.cluster.connect_platform_repo(cfg, kube)
+        return kube.apply.call_args.args
+
+    def test_public_repo_needs_no_credentials(self):
+        objs = self.applied("none")
+        self.assertEqual([o["kind"] for o in objs], ["Application"])
+        self.assertEqual(objs[0]["spec"]["source"]["path"], "platform/root")
+
+    def test_gh_adds_a_credential_for_this_repo_only(self):
+        secret, app = self.applied("gh")
+        self.assertEqual(secret["stringData"]["url"], "https://github.com/me/k8s-lab.git")
+        self.assertEqual(app["spec"]["source"]["helm"]["valuesObject"]["path"], "platform")
+
+    def test_unknown_auth_is_refused(self):
+        with self.assertRaises(LabError):
+            self.applied("token")
+
+
+if __name__ == "__main__":
+    unittest.main()

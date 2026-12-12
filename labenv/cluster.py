@@ -1,0 +1,198 @@
+"""Cluster lifecycle: k3d, in-cluster DNS, secrets, Argo CD and the GitOps hand-off."""
+import json
+import os
+import re
+import time
+from typing import Dict, List, Tuple
+
+from . import secrets
+from .config import Config
+from .sh import Kube, LabError, info, out, require_tools, run, step
+
+# Without this Argo CD reports every child Application as Healthy immediately,
+# so sync waves in the app-of-apps would not wait for operators and CRDs.
+APPLICATION_HEALTH = """
+hs = {}
+hs.status = "Progressing"
+hs.message = ""
+if obj.status ~= nil and obj.status.health ~= nil then
+  hs.status = obj.status.health.status
+  if obj.status.health.message ~= nil then
+    hs.message = obj.status.health.message
+  end
+end
+return hs
+"""
+
+
+def preflight(cfg: Config) -> None:
+    step("Checking prerequisites")
+    require_tools("docker", "k3d", "kubectl", "helm", "openssl", *(["gh"] if cfg.repo_auth == "gh" else []))
+    if run(["docker", "info"], check=False).returncode != 0:
+        raise LabError("Docker is not running. Start Docker Desktop (or your Docker engine) and retry.")
+    mem_gb = int(out(["docker", "info", "--format", "{{.MemTotal}}"])) / 2**30
+    if mem_gb < cfg.min_docker_memory_gb:
+        raise LabError(f"Docker has {mem_gb:.1f} GB of memory; the lab needs {cfg.min_docker_memory_gb} GB. "
+                       "Raise it in Docker Desktop > Settings > Resources.")
+    if cfg.repo_auth == "gh" and run(["gh", "auth", "status"], check=False).returncode != 0:
+        raise LabError("[platform] auth = gh, but the GitHub CLI is not logged in: run `gh auth login`.")
+    info(f"docker {mem_gb:.1f} GB, tools present")
+
+
+def cluster_exists(cfg: Config) -> bool:
+    clusters = json.loads(out(["k3d", "cluster", "list", "-o", "json"]))
+    return any(c["name"] == cfg.cluster_name for c in clusters)
+
+
+def create_cluster(cfg: Config, kube: Kube) -> None:
+    step(f"Creating k3d cluster {cfg.cluster_name} ({cfg.k3s_image})")
+    if cluster_exists(cfg):
+        info("already exists")
+        run(["k3d", "cluster", "start", cfg.cluster_name])
+        return
+    # k3d reads YAML; JSON is valid YAML, so no third-party library is needed.
+    k3d_config = {
+        "apiVersion": "k3d.io/v1alpha5",
+        "kind": "Simple",
+        "metadata": {"name": cfg.cluster_name},
+        "servers": 1,
+        "agents": 0,
+        "image": cfg.k3s_image,
+        "ports": [
+            {"port": "443:443", "nodeFilters": ["loadbalancer"]},
+            {"port": "80:80", "nodeFilters": ["loadbalancer"]},
+        ],
+        "options": {
+            "k3d": {"wait": True, "timeout": "300s"},
+            "kubeconfig": {"updateDefaultKubeconfig": True, "switchCurrentContext": False},
+        },
+    }
+    path = cfg.state_dir / "k3d.json"
+    cfg.state_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(k3d_config, indent=2))
+    run(["k3d", "cluster", "create", "--config", str(path)], capture=False)
+
+
+def configure_dns(cfg: Config, kube: Kube) -> None:
+    """Make https://<service>.<domain> resolve to the ingress from inside pods too.
+
+    On the host the domain resolves to 127.0.0.1; inside a pod that would be the
+    pod itself. k3s's CoreDNS imports *.override files from this ConfigMap.
+    """
+    step(f"Routing *.{cfg.domain} to the ingress inside the cluster")
+    pattern = r"(.+)\." + re.escape(cfg.domain)
+    override = (
+        "rewrite stop {\n"
+        f"  name regex {pattern} traefik.kube-system.svc.cluster.local\n"
+        "  answer auto\n"
+        "}\n"
+    )
+    kube.apply({
+        "apiVersion": "v1", "kind": "ConfigMap",
+        "metadata": {"name": "coredns-custom", "namespace": "kube-system"},
+        "data": {"lab.override": override},
+    })
+    kube.kubectl("-n", "kube-system", "rollout", "restart", "deployment/coredns")
+    kube.kubectl("-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=300s")
+
+
+def create_secrets(cfg: Config, kube: Kube) -> None:
+    step("Creating per-developer secrets and the local CA")
+    secrets.ensure_ca(cfg)
+    kube.apply(*secrets.manifests(cfg, secrets.load_or_generate(cfg)))
+
+
+def install_argocd(cfg: Config, kube: Kube) -> None:
+    step(f"Installing Argo CD (chart {cfg.argocd_chart})")
+    values = {
+        "global": {"domain": cfg.host("argocd")},
+        "configs": {
+            "params": {"server.insecure": True},
+            "cm": {"resource.customizations.health.argoproj.io_Application": APPLICATION_HEALTH},
+        },
+        "server": {"ingress": {
+            "enabled": True,
+            "ingressClassName": "traefik",
+            "annotations": {"cert-manager.io/cluster-issuer": "local-ca"},
+            "tls": True,
+        }},
+        "dex": {"enabled": False},
+        "notifications": {"enabled": False},
+    }
+    path = cfg.state_dir / "argocd-values.json"
+    path.write_text(json.dumps(values, indent=2))
+    # Helm's own repositories and cache, not the user's: with --repo, helm still loads
+    # every repository the user added, and one with a missing index fails the install.
+    helm_home = cfg.state_dir / "helm"
+    kube.helm("upgrade", "--install", "argocd", "argo-cd",
+              "--repository-config", str(helm_home / "repositories.yaml"),
+              "--repository-cache", str(helm_home / "cache"),
+              "--repo", "https://argoproj.github.io/argo-helm", "--version", cfg.argocd_chart,
+              "--namespace", "argocd", "--create-namespace",
+              "--values", str(path), "--wait", "--timeout", "10m")
+
+
+def connect_platform_repo(cfg: Config, kube: Kube) -> None:
+    """Create the root Application; with [platform] auth = gh, give Argo CD read access first."""
+    step(f"Pointing Argo CD at {cfg.repo_url}@{cfg.revision} ({cfg.repo_path})")
+    objects = []
+    if cfg.repo_auth == "gh":
+        objects.append({
+            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+            "metadata": {"name": "platform-repo", "namespace": "argocd",
+                         "labels": {"argocd.argoproj.io/secret-type": "repository"}},
+            "stringData": {"url": cfg.repo_url, "username": "x-access-token",
+                           "password": out(["gh", "auth", "token"])},
+        })
+    elif cfg.repo_auth != "none":
+        raise LabError(f"[platform] auth must be none or gh, not {cfg.repo_auth!r}")
+    objects.append({
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+        "metadata": {"name": "root", "namespace": "argocd"},
+        "spec": {
+            "project": "default",
+            "destination": {"server": "https://kubernetes.default.svc", "namespace": "argocd"},
+            "source": {
+                "repoURL": cfg.repo_url,
+                "targetRevision": cfg.revision,
+                "path": f"{cfg.repo_path}/root",
+                "helm": {"valuesObject": {
+                    "repoURL": cfg.repo_url,
+                    "targetRevision": cfg.revision,
+                    "path": cfg.repo_path,
+                    "domain": cfg.domain,
+                }},
+            },
+            "syncPolicy": {"automated": {"prune": True, "selfHeal": True}},
+        },
+    })
+    kube.apply(*objects)
+
+
+def app_states(kube: Kube) -> Dict[str, str]:
+    apps = kube.get_json("applications.argoproj.io", "-n", "argocd") or {"items": []}
+    return {a["metadata"]["name"]: "{}/{}".format(
+                a.get("status", {}).get("sync", {}).get("status", "?"),
+                a.get("status", {}).get("health", {}).get("status", "?"))
+            for a in apps["items"]}
+
+
+def wait_for_platform(kube: Kube, timeout_s: int = 1200) -> None:
+    step("Waiting for Argo CD to sync the platform (first run pulls images; ~5-10 min)")
+    deadline, last = time.time() + timeout_s, None
+    expected = {"root", "cert-manager", "cert-manager-issuers", "cloudnative-pg",
+                "postgres", "keycloak-operator", "keycloak", "openfga",
+                # Healthy even while Vault is sealed and the store cannot log in;
+                # vault.bootstrap fixes both after this wait.
+                "external-secrets", "vault", "secret-store"}
+    while time.time() < deadline:
+        states = app_states(kube)
+        if states != last:
+            info("  ".join(f"{k}={v}" for k, v in sorted(states.items())))
+            last = states
+        if expected <= states.keys() and all(states[n] == "Synced/Healthy" for n in expected):
+            return
+        time.sleep(10)
+    pending: List[str] = sorted(n for n in expected if (last or {}).get(n) != "Synced/Healthy")
+    raise LabError("Timed out waiting for: " + ", ".join(pending) +
+                   "\nInspect with `./lab status` or the Argo CD UI.")

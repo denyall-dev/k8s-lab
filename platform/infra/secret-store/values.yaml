@@ -1,0 +1,35 @@
+# Deployed into the external-secrets namespace. Services reference the store
+# as `secretStoreRef: {kind: ClusterSecretStore, name: vault}`.
+#
+# Vault side, created by ./lab during bootstrap with
+# the root token. The names here and there must match:
+#   KV v2 mount              secret/
+#   Kubernetes auth mount    auth/kubernetes   (kubernetes_host = the in-cluster API server)
+#   role                     external-secrets
+#     bound_service_account_names       eso-vault-auth
+#     bound_service_account_namespaces  external-secrets
+#     audience                          vault
+#     token_policies                    external-secrets-read
+#   policy external-secrets-read: read on secret/data/*, read+list on secret/metadata/*
+domain: 127.0.0.1.nip.io
+name: vault
+kv:
+  mount: secret
+auth:
+  mountPath: kubernetes
+  role: external-secrets
+  serviceAccount: eso-vault-auth
+  audience: vault
+# ServiceAccount of the ESO controller (infra/external-secrets/values.yaml).
+esoServiceAccount: external-secrets
+# The Vault ingress certificate's Secret; its ca.crt is the local root CA.
+tls:
+  secret: vault-tls
+  namespace: vault
+# ClusterSecretStore lab-ca (templates/lab-ca.yaml): the lab CA certificate for
+# the namespaces in `consumers`, from the CA-only Secret below. Add a namespace
+# here when its workloads call https://<service>.<domain>.
+labCa:
+  namespace: keycloak
+  secret: keycloak-lab-ca
+  consumers: [openfga]
