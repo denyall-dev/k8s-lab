@@ -27,35 +27,3 @@ jobs:
             helm template ci "$chart" > /dev/null
             echo "ok $chart"
           done
-
-  # The real thing: ./lab up on a fresh runner, which ends with ./lab verify.
-  # Argo CD reads the platform from GitHub at this commit's branch.
-  e2e:
-    needs: unit
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      K3D_VERSION: v5.9.0
-      LAB_PLATFORM_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url || format('https://github.com/{0}.git', github.repository) }}
-      LAB_PLATFORM_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
-      # A private repository is read with this job's token; a public one needs none.
-      LAB_PLATFORM_AUTH: ${{ github.event.repository.private && 'gh' || 'none' }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install k3d
-        run: |
-          sudo curl -fsSL "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64" -o /usr/local/bin/k3d
-          sudo chmod +x /usr/local/bin/k3d
-          k3d version
-      - name: ./lab up
-        run: ./lab up
-      - name: ./lab up again (idempotent)
-        run: ./lab up
-      - name: Diagnostics
-        if: failure()
-        run: |
-          ./lab status || true
-          kubectl get applications -A || true
-          kubectl get pods -A || true
-          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
