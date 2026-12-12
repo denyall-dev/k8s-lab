@@ -1,0 +1,48 @@
+# Releases, by release-please (https://github.com/googleapis/release-please).
+#
+# Every push to main updates one open "release PR": the next version, worked
+# out from Conventional Commit messages (fix: -> patch, feat: -> minor; until
+# 1.0 a breaking change, feat!: or "BREAKING CHANGE:", is also a minor), and the
+# CHANGELOG.md entry. Merging that PR tags vX.Y.Z and publishes the GitHub
+# release; the second job then adds the table of component versions.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: release
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  components:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      - name: Add the component versions to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          gh release view "$TAG" --json body -q .body > notes.md
+          python3 .github/scripts/components.py >> notes.md
+          gh release edit "$TAG" --notes-file notes.md

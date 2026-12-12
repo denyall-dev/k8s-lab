@@ -9,6 +9,14 @@ from .config import load
 from .sh import Kube, LabError, die, info, run, step
 
 
+def version(cfg) -> None:
+    from . import __version__
+    from .config import checkout_tag
+    tag = checkout_tag()
+    print(f"k8s-lab {__version__}" + ("" if tag else " (+ unreleased changes from a branch)"))
+    print(f"platform: {cfg.repo_url}@{cfg.revision}")
+
+
 def up(cfg, kube: Kube, args) -> None:
     cluster.preflight(cfg)
     cluster.create_cluster(cfg, kube)
@@ -121,6 +129,7 @@ COMMANDS = {
     "urls": (urls, "print endpoints"),
     "creds": (creds, "print local admin credentials"),
     "trust-ca": (trust_ca, "trust the local root CA on this machine"),
+    "version": (lambda c, k, a: version(c), "this checkout's version and the platform revision it deploys"),
     "apps": (lambda c, k, a: cluster.connect_apps_repo(c, k),
              "(re)create the Argo CD ApplicationSet for [apps] repo_url"),
     "runner": (lambda c, k, a: runner.start(c, a.count),

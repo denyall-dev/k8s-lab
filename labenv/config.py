@@ -1,10 +1,26 @@
 """Configuration: lab.ini, then lab.local.ini, then LAB_<SECTION>_<KEY> env vars."""
 import configparser
 import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def checkout_tag() -> str:
+    """The release tag this checkout is exactly at, or "" (a branch, or no git at all)."""
+    try:
+        result = subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--exact-match", "--match", "v*"],
+                                capture_output=True, text=True, check=False)
+    except OSError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def default_revision() -> str:
+    """A release checkout deploys the platform of that release; anything else follows main."""
+    return checkout_tag() or "main"
 
 
 @dataclass(frozen=True)
@@ -55,7 +71,7 @@ def load() -> Config:
         cluster_name=get("lab", "cluster_name"),
         domain=get("lab", "domain"),
         repo_url=get("platform", "repo_url"),
-        revision=get("platform", "revision"),
+        revision=get("platform", "revision").strip() or default_revision(),
         repo_path=get("platform", "path"),
         repo_auth=get("platform", "auth").strip().lower(),
         state_dir=Path(os.path.expanduser(get("lab", "state_dir"))),

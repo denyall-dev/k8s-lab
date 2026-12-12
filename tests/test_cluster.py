@@ -3,6 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from labenv import cluster  # noqa: E402
@@ -36,3 +37,15 @@ class K3dConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Revision(unittest.TestCase):
+    def test_release_checkout_pins_the_platform(self):
+        from labenv import config
+        done = lambda rc, out: mock.Mock(returncode=rc, stdout=out)  # noqa: E731
+        with mock.patch.object(config.subprocess, "run", return_value=done(0, "v0.2.0\n")):
+            self.assertEqual(config.default_revision(), "v0.2.0")
+        with mock.patch.object(config.subprocess, "run", return_value=done(128, "")):
+            self.assertEqual(config.default_revision(), "main")
+        with mock.patch.object(config.subprocess, "run", side_effect=OSError):
+            self.assertEqual(config.default_revision(), "main")

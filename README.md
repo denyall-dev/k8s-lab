@@ -115,6 +115,7 @@ git config --global core.autocrlf false   # before cloning: keep the repository'
 ./lab trust-ca    # once per machine: trust the local root CA so browsers accept the certificates
 ./lab creds       # Keycloak, Argo CD and Vault credentials
 ./lab status      # Argo CD sync/health per component, and whether Vault is sealed
+./lab version     # this checkout's release, and the platform revision it deploys
 ./lab verify      # re-run the end-to-end checks
 ./lab stop / start   # start also unseals Vault
 ./lab unseal      # unseal Vault after a pod or Docker restart
@@ -245,6 +246,28 @@ until the first `up` initializes Vault (the few minutes Argo CD is syncing) anyo
 on your network could initialize it first; the guard above turns that into a
 `down`/`up`, not a takeover. The root token is kept and reused by `up`/`start`
 rather than revoked after bootstrap, and `./lab creds` prints it for the UI.
+
+## Versions and releases
+
+Releases follow [semantic versioning](https://semver.org) and are made by
+[release-please](https://github.com/googleapis/release-please). Each
+[release](https://github.com/denyall-dev/k8s-lab/releases) lists what changed and
+a table of every component version it deploys; [CHANGELOG.md](CHANGELOG.md)
+has the whole history.
+
+| Version part | Changes when | Commit prefix |
+| --- | --- | --- |
+| patch `0.1.x` | fixes, documentation, component updates that need nothing from you | `fix:` `docs:` `deps:` |
+| minor `0.x.0` | a new component, command or topic; until 1.0 also breaking changes | `feat:`, breaking: `feat!:` |
+| major `x.0.0` | from 1.0 on: a change that needs a new `lab.ini` or a rebuilt cluster | `feat!:` / `BREAKING CHANGE:` |
+
+To use a release: `git checkout v0.1.0`. The lab then also deploys the platform
+of that release: `./lab version` shows which (with `revision` empty in
+`lab.ini`, the default).
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+`feat: …`, `fix: …`, `docs: …`, `deps: …`, `ci: …`, `chore: …`. Commits with
+other prefixes or none are left out of the release notes.
 
 ## Which lab when
 
