@@ -1,9 +1,8 @@
 """Cluster lifecycle: k3d, in-cluster DNS, secrets, Argo CD and the GitOps hand-off."""
 import json
-import os
 import re
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional
 
 from . import secrets
 from .config import Config
@@ -39,24 +38,29 @@ def preflight(cfg: Config) -> None:
     info(f"docker {mem_gb:.1f} GB, tools present")
 
 
-def cluster_exists(cfg: Config) -> bool:
+def _cluster(cfg: Config) -> Optional[dict]:
     clusters = json.loads(out(["k3d", "cluster", "list", "-o", "json"]))
-    return any(c["name"] == cfg.cluster_name for c in clusters)
+    return next((c for c in clusters if c["name"] == cfg.cluster_name), None)
 
 
-def create_cluster(cfg: Config, kube: Kube) -> None:
-    step(f"Creating k3d cluster {cfg.cluster_name} ({cfg.k3s_image})")
-    if cluster_exists(cfg):
-        info("already exists")
-        run(["k3d", "cluster", "start", cfg.cluster_name])
-        return
-    # k3d reads YAML; JSON is valid YAML, so no third-party library is needed.
-    k3d_config = {
+def cluster_exists(cfg: Config) -> bool:
+    return _cluster(cfg) is not None
+
+
+def agent_count(cluster: dict) -> int:
+    return sum(1 for n in cluster.get("nodes", []) if n.get("role") == "agent")
+
+
+def k3d_config(cfg: Config) -> dict:
+    """k3d's cluster config (k3d reads YAML; JSON is valid YAML)."""
+    if cfg.agents < 0:
+        raise LabError(f"[lab] agents must be 0 or more, not {cfg.agents}")
+    return {
         "apiVersion": "k3d.io/v1alpha5",
         "kind": "Simple",
         "metadata": {"name": cfg.cluster_name},
         "servers": 1,
-        "agents": 0,
+        "agents": cfg.agents,
         "image": cfg.k3s_image,
         "ports": [
             {"port": "443:443", "nodeFilters": ["loadbalancer"]},
@@ -67,9 +71,21 @@ def create_cluster(cfg: Config, kube: Kube) -> None:
             "kubeconfig": {"updateDefaultKubeconfig": True, "switchCurrentContext": False},
         },
     }
+
+
+def create_cluster(cfg: Config, kube: Kube) -> None:
+    step(f"Creating k3d cluster {cfg.cluster_name} ({cfg.k3s_image}, 1 server, {cfg.agents} agents)")
+    existing = _cluster(cfg)
+    if existing:
+        info("already exists")
+        if agent_count(existing) != cfg.agents:
+            info(f"it has {agent_count(existing)} agents, lab.ini asks for {cfg.agents}: "
+                 "the count applies when the cluster is created (`./lab down && ./lab up`)")
+        run(["k3d", "cluster", "start", cfg.cluster_name])
+        return
     path = cfg.state_dir / "k3d.json"
     cfg.state_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(k3d_config, indent=2))
+    path.write_text(json.dumps(k3d_config(cfg), indent=2))
     run(["k3d", "cluster", "create", "--config", str(path)], capture=False)
 
 

@@ -11,6 +11,42 @@ git clone https://github.com/denyall-dev/k8s-lab && cd k8s-lab
 ./lab up
 ```
 
+## What this lab is for
+
+A cluster that comes up the same way on every laptop, with the pieces most
+cloud-native security work touches already wired together: an identity
+provider, an authorization service, a secrets manager, TLS from a local CA,
+and GitOps. Use it for:
+
+- **Identity and OIDC.** Keycloak issues tokens at the same HTTPS URL for the
+  browser and for pods, so issuer checks, audience checks and JWKS rotation
+  behave as in production. Labs: OIDC login for a service, client credentials,
+  token exchange and delegation, `private_key_jwt`, workload identity with
+  Kubernetes service account tokens, broken-issuer and wrong-audience bugs.
+- **Authorization.** OpenFGA with OIDC authentication: relationship-based
+  access control (ReBAC), modelling and testing authorization models, policy
+  checks in a service, what happens when the check is skipped or cached.
+- **Secrets.** Vault (KV v2, Kubernetes auth) and External Secrets Operator:
+  secret delivery without the Vault agent, least-privilege policies, what a
+  sealed Vault or a broken store looks like, rotation.
+- **TLS and PKI.** cert-manager with a local CA: issuing certificates for
+  ingresses and services, trust distribution to pods (`lab-ca` store), mTLS
+  experiments.
+- **GitOps and supply chain.** Argo CD syncs everything from Git: drift and
+  self-heal, sync waves, signed images and admission policies (Kyverno or
+  Gatekeeper on top), what an attacker with write access to the repo can do.
+- **Databases.** One PostgreSQL via CloudNativePG with per-service roles:
+  credentials from Vault, TLS to the database, least-privilege roles.
+- **Scheduling and node topics**, with `agents` set (see
+  [Multi-node](#multi-node)): spreading and anti-affinity, taints, drains,
+  DaemonSets, NetworkPolicy between pods on different nodes.
+
+What it is not for: anything that needs a real machine per node, such as
+kernel or sysctl hardening, kubelet and etcd configuration, control-plane
+flags, CIS benchmarks of a kubeadm cluster, or CKA/CKS-style node tasks. All
+k3d nodes are containers sharing one Docker VM kernel. For those, use
+[k8s-vm-lab](https://github.com/denyall-dev/k8s-vm-lab).
+
 ## Prerequisites
 
 - Docker with **at least 6 GB of memory** (Docker Desktop: Settings → Resources; 8 GB recommended)
@@ -97,6 +133,37 @@ repo_url = https://github.com/<you>/k8s-lab.git
 revision = my-branch
 # auth = gh   # if the fork is private: Argo CD reads it with your `gh auth token`
 ```
+
+### Multi-node
+
+By default the cluster has one node. For labs about scheduling, drains or
+cross-node networking, add worker nodes (k3d agents):
+
+```ini
+# lab.local.ini
+[lab]
+agents = 2
+```
+
+or `LAB_LAB_AGENTS=2 ./lab up`. The count applies when the cluster is created,
+so change it and run `./lab down && ./lab up`. Each agent is another k3s
+container, roughly 0.5 GB more of Docker's memory.
+
+Things to try with agents:
+
+```sh
+kubectl get nodes                                  # k3d-k8s-lab-server-0, -agent-0, -agent-1
+kubectl get pods -A -o wide                        # which node each pod runs on
+kubectl cordon k3d-k8s-lab-agent-0                 # no new pods there
+kubectl drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data
+docker stop k3d-k8s-lab-agent-1                    # a node "fails"; watch the pods
+docker start k3d-k8s-lab-agent-1
+```
+
+Persistent volumes use k3s's `local-path` storage, which keeps the data on one
+node: a pod with a volume (Postgres, Vault) cannot move to another node when
+its node is drained or stopped, and stays Pending until that node is back.
+That is expected here, and itself a useful thing to see.
 
 ## Layout
 
