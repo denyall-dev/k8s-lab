@@ -5,6 +5,13 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.1.1](https://github.com/denyall-dev/k8s-lab/compare/v0.1.0...v0.1.1) (2026-12-12)
+
+
+### Documentation
+
+* contributing guide; PR titles follow Conventional Commits ([#1](https://github.com/denyall-dev/k8s-lab/issues/1)) ([3ca1b5e](https://github.com/denyall-dev/k8s-lab/commit/3ca1b5e0815d553370841c60c7efd6ad63b10243))
+
 ## 0.1.0 (2026-12-12)
 
 The first release: everything the lab could do on that date.
