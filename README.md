@@ -160,10 +160,22 @@ docker stop k3d-k8s-lab-agent-1                    # a node "fails"; watch the p
 docker start k3d-k8s-lab-agent-1
 ```
 
+What happens with the default platform (checked with `agents = 2`):
+
+- **Drain a node running Keycloak:** Keycloak is rescheduled on another node
+  and keeps working.
+- **Drain the node running Postgres:** the drain does not finish. CloudNativePG
+  sets a PodDisruptionBudget (`postgres/pg-primary`) that forbids evicting the
+  only instance, so `kubectl drain` retries until its timeout. Run
+  `kubectl uncordon <node>` to undo, or add Postgres instances first.
+- **Stop the node running Vault** (`docker stop`): the node turns `NotReady`
+  after about 50 s. Start it again and Vault's pod restarts **sealed**, so
+  `./lab unseal` is needed before secrets sync again; `./lab verify` then
+  passes.
+
 Persistent volumes use k3s's `local-path` storage, which keeps the data on one
-node: a pod with a volume (Postgres, Vault) cannot move to another node when
-its node is drained or stopped, and stays Pending until that node is back.
-That is expected here, and itself a useful thing to see.
+node: a pod with a volume (Postgres, Vault) cannot move to another node and
+waits for its node to come back.
 
 ## Layout
 
