@@ -49,16 +49,39 @@ class Lifecycle(unittest.TestCase):
     def test_up_runs_every_step_in_order(self):
         events = []
         names = ("preflight", "create_cluster", "configure_dns", "create_secrets", "install_argocd",
-                 "connect_platform_repo", "wait_for_platform")
+                 "connect_platform_repo", "wait_for_platform", "connect_apps_repo")
         patches = [mock.patch.object(cli.cluster, n, side_effect=lambda *a, n=n: events.append(n)) for n in names]
         patches += [mock.patch.object(cli.vault, "bootstrap", side_effect=lambda *a: events.append("unseal")),
                     mock.patch.object(cli.verify, "verify", side_effect=lambda *a: events.append("verify")),
+                    mock.patch.object(cli.runner, "start_existing", side_effect=lambda c: events.append("runners")),
                     mock.patch.object(cli, "urls")]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         cli.up(None, None, None)
-        self.assertEqual(events, list(names) + ["unseal", "verify"])
+        self.assertEqual(events, list(names[:-1]) + ["unseal", "verify", "connect_apps_repo", "runners"])
+
+
+class AppsRepo(unittest.TestCase):
+    def applied(self, url, auth="none"):
+        cfg = SimpleNamespace(apps_repo_url=url, apps_revision="main", apps_path="apps", apps_auth=auth)
+        kube = mock.Mock()
+        with mock.patch.object(cli.cluster, "out", return_value="tok"), mock.patch.object(cli.cluster, "step"):
+            cli.cluster.connect_apps_repo(cfg, kube)
+        return kube.apply.call_args.args if kube.apply.called else None
+
+    def test_no_repo_no_apps(self):
+        self.assertIsNone(self.applied(""))
+
+    def test_one_application_per_directory(self):
+        (appset,) = self.applied("https://github.com/me/deployment.git")
+        gen = appset["spec"]["generators"][0]["git"]
+        self.assertEqual(gen["directories"], [{"path": "apps/*"}])
+        self.assertEqual(appset["spec"]["template"]["spec"]["destination"]["namespace"], "{{.path.basename}}")
+
+    def test_private_repo_gets_a_credential(self):
+        secret, _ = self.applied("https://github.com/me/deployment.git", "gh")
+        self.assertEqual(secret["stringData"]["url"], "https://github.com/me/deployment.git")
 
 
 class PlatformRepo(unittest.TestCase):

@@ -4,7 +4,7 @@ import platform
 import shutil
 from typing import List, Optional
 
-from . import cluster, secrets, vault, verify
+from . import ci, cluster, runner, secrets, vault, verify
 from .config import load
 from .sh import Kube, LabError, die, info, run, step
 
@@ -19,6 +19,8 @@ def up(cfg, kube: Kube, args) -> None:
     cluster.wait_for_platform(kube)
     vault.bootstrap(cfg, kube)
     verify.verify(cfg, kube)
+    cluster.connect_apps_repo(cfg, kube)
+    runner.start_existing(cfg)
     urls(cfg, kube, args)
 
 
@@ -88,13 +90,16 @@ def trust_ca(cfg, kube: Kube, args) -> None:
 def start(cfg, kube: Kube, args) -> None:
     run(["k3d", "cluster", "start", cfg.cluster_name], capture=False)
     vault.bootstrap(cfg, kube)
+    runner.start_existing(cfg)
 
 
 def stop(cfg, kube: Kube, args) -> None:
+    runner.stop(cfg)
     run(["k3d", "cluster", "stop", cfg.cluster_name], capture=False)
 
 
 def down(cfg, kube: Kube, args) -> None:
+    runner.stop(cfg)
     step(f"Deleting cluster {cfg.cluster_name}")
     run(["k3d", "cluster", "delete", cfg.cluster_name], capture=False)
     if args.purge:
@@ -116,6 +121,14 @@ COMMANDS = {
     "urls": (urls, "print endpoints"),
     "creds": (creds, "print local admin credentials"),
     "trust-ca": (trust_ca, "trust the local root CA on this machine"),
+    "apps": (lambda c, k, a: cluster.connect_apps_repo(c, k),
+             "(re)create the Argo CD ApplicationSet for [apps] repo_url"),
+    "runner": (lambda c, k, a: runner.start(c, a.count),
+               "register and start self-hosted runners for [github] org on this machine"),
+    "runner-status": (lambda c, k, a: runner.status(c), "show this machine's runner containers"),
+    "runner-remove": (lambda c, k, a: runner.remove(c), "deregister and remove this machine's runners"),
+    "deploy-key": (lambda c, k, a: ci.deploy_key(c, a.repos),
+                   "let the CI of the named app repositories push to your deployment repository"),
 }
 
 
@@ -124,6 +137,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for name, (_, help_text) in COMMANDS.items():
         p = sub.add_parser(name, help=help_text)
+        if name == "runner":
+            p.add_argument("--count", type=int, help="runner containers on this machine (default: [runner] count)")
+        if name == "deploy-key":
+            p.add_argument("repos", nargs="+", help="app repositories, e.g. sample-app or org/sample-app")
         if name == "down":
             p.add_argument("--purge", action="store_true", help="also delete generated secrets and the CA")
     args = parser.parse_args(argv)

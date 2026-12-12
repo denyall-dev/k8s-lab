@@ -21,6 +21,14 @@ class Config:
     keycloak_admin_user: str
     keycloak_admin_password: str
     k3s_image: str
+    github_org: str
+    apps_repo_url: str
+    apps_revision: str
+    apps_path: str
+    apps_auth: str
+    runner_image: str
+    runner_labels: str
+    runner_count: int
     argocd_chart: str
 
     @property
@@ -56,5 +64,13 @@ def load() -> Config:
         keycloak_admin_user=get("keycloak", "admin_user"),
         keycloak_admin_password=get("keycloak", "admin_password"),
         k3s_image=get("versions", "k3s_image"),
+        github_org=get("github", "org").strip(),
+        apps_repo_url=get("apps", "repo_url").strip(),
+        apps_revision=get("apps", "revision"),
+        apps_path=get("apps", "path"),
+        apps_auth=get("apps", "auth").strip().lower(),
+        runner_image=get("runner", "image"),
+        runner_labels=get("runner", "labels"),
+        runner_count=int(get("runner", "count")),
         argocd_chart=get("versions", "argocd_chart"),
     )

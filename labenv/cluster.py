@@ -185,6 +185,50 @@ def connect_platform_repo(cfg: Config, kube: Kube) -> None:
     kube.apply(*objects)
 
 
+def connect_apps_repo(cfg: Config, kube: Kube) -> None:
+    """One Argo CD Application per directory under [apps] path, if a deployment repository is set."""
+    if not cfg.apps_repo_url:
+        return
+    step(f"Pointing Argo CD at your apps: {cfg.apps_repo_url}@{cfg.apps_revision} ({cfg.apps_path}/*)")
+    objects = []
+    if cfg.apps_auth == "gh":
+        objects.append({
+            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+            "metadata": {"name": "apps-repo", "namespace": "argocd",
+                         "labels": {"argocd.argoproj.io/secret-type": "repository"}},
+            "stringData": {"url": cfg.apps_repo_url, "username": "x-access-token",
+                           "password": out(["gh", "auth", "token"])},
+        })
+    elif cfg.apps_auth != "none":
+        raise LabError(f"[apps] auth must be none or gh, not {cfg.apps_auth!r}")
+    objects.append({
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet",
+        "metadata": {"name": "apps", "namespace": "argocd"},
+        "spec": {
+            "goTemplate": True,
+            "goTemplateOptions": ["missingkey=error"],
+            "generators": [{"git": {
+                "repoURL": cfg.apps_repo_url,
+                "revision": cfg.apps_revision,
+                "directories": [{"path": f"{cfg.apps_path}/*"}],
+            }}],
+            "template": {
+                "metadata": {"name": "app-{{.path.basename}}"},
+                "spec": {
+                    "project": "default",
+                    "source": {"repoURL": cfg.apps_repo_url, "targetRevision": cfg.apps_revision,
+                               "path": "{{.path.path}}"},
+                    "destination": {"server": "https://kubernetes.default.svc",
+                                    "namespace": "{{.path.basename}}"},
+                    "syncPolicy": {"automated": {"prune": True, "selfHeal": True},
+                                   "syncOptions": ["CreateNamespace=true"]},
+                },
+            },
+        },
+    })
+    kube.apply(*objects)
+
+
 def app_states(kube: Kube) -> Dict[str, str]:
     apps = kube.get_json("applications.argoproj.io", "-n", "argocd") or {"items": []}
     return {a["metadata"]["name"]: "{}/{}".format(

@@ -11,6 +11,16 @@ git clone https://github.com/denyall-dev/k8s-lab && cd k8s-lab
 ./lab up
 ```
 
+## CI/CD on a free GitHub organization
+
+With a free GitHub organization the lab becomes a complete delivery pipeline:
+your app's CI builds and publishes an image, commits the new tag to your
+GitOps repository, and Argo CD in the lab deploys it. Templates:
+[sample-app](https://github.com/denyall-dev/sample-app) and
+[deployment](https://github.com/denyall-dev/deployment). Setup, free-plan
+limits, self-hosted runners and a map of what to learn on it, from CI to
+DevSecOps: **[docs/cicd.md](docs/cicd.md)**.
+
 ## What this lab is for
 
 A cluster that comes up the same way on every laptop, with the pieces most
@@ -32,6 +42,8 @@ and GitOps. Use it for:
 - **TLS and PKI.** cert-manager with a local CA: issuing certificates for
   ingresses and services, trust distribution to pods (`lab-ca` store), mTLS
   experiments.
+- **CI/CD end to end.** With a free GitHub organization: build, publish,
+  deploy through GitOps, self-hosted runners; see [docs/cicd.md](docs/cicd.md).
 - **GitOps and supply chain.** Argo CD syncs everything from Git: drift and
   self-heal, sync waves, signed images and admission policies (Kyverno or
   Gatekeeper on top), what an attacker with write access to the repo can do.
@@ -103,6 +115,13 @@ git config --global core.autocrlf false   # before cloning: keep the repository'
 ./lab unseal      # unseal Vault after a pod or Docker restart
 ./lab down        # delete the cluster; secrets and CA are kept for the next `up`
 ./lab down --purge
+
+# CI/CD with your GitHub organization (docs/cicd.md)
+./lab apps                 # Argo CD ApplicationSet for [apps] repo_url
+./lab deploy-key <app>     # let <app>'s CI push to your deployment repository
+./lab runner [--count N]   # self-hosted runners for [github] org, as containers
+./lab runner-status
+./lab runner-remove
 ```
 
 Endpoints, with the default domain:
@@ -184,6 +203,7 @@ waits for its node to come back.
 | `lab`, `lab.cmd`, `labenv/` | The `./lab` command (Python standard library only) |
 | `platform/root/` | App-of-apps Helm chart; the root Application created by `./lab up` renders it |
 | `platform/infra/<component>/` | Values or a small chart per component |
+| `docs/cicd.md` | CI/CD with a free GitHub organization |
 | `tests/` | `python3 -m unittest discover tests` |
 
 Sync order:
