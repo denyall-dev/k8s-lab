@@ -1,0 +1,27 @@
+# Pull requests are squash-merged, so the PR title becomes the commit on main,
+# and release-please builds the changelog and the next version from it.
+# A title without a Conventional Commits prefix would be left out of the
+# release notes, so it fails this check.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Title starts with a Conventional Commits type
+        env:
+          TITLE: ${{ github.event.pull_request.title }}   # via env, never inlined into the script
+        run: |
+          types='feat|fix|perf|deps|docs|test|ci|chore|refactor|revert'
+          if printf '%s' "$TITLE" | grep -Eq "^(${types})(\([a-z0-9._/-]+\))?!?: [^ ].+"; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::PR title must look like 'feat: …', 'fix(vault): …' or 'feat!: …' (types: ${types//|/, }). Got: $TITLE"
+            exit 1
+          fi
