@@ -136,6 +136,8 @@ COMMANDS = {
                "register and start self-hosted runners for [github] org on this machine"),
     "runner-status": (lambda c, k, a: runner.status(c), "show this machine's runner containers"),
     "runner-remove": (lambda c, k, a: runner.remove(c), "deregister and remove this machine's runners"),
+    "protect": (lambda c, k, a: ci.protect(c, a.repos),
+                "protect main of your repositories: pull requests only, squash, required checks"),
     "deploy-key": (lambda c, k, a: ci.deploy_key(c, a.repos),
                    "let the CI of the named app repositories push to your deployment repository"),
 }
@@ -148,7 +150,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         p = sub.add_parser(name, help=help_text)
         if name == "runner":
             p.add_argument("--count", type=int, help="runner containers on this machine (default: [runner] count)")
-        if name == "deploy-key":
+        if name in ("deploy-key", "protect"):
             p.add_argument("repos", nargs="+", help="app repositories, e.g. sample-app or org/sample-app")
         if name == "down":
             p.add_argument("--purge", action="store_true", help="also delete generated secrets and the CA")

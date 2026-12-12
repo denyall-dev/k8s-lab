@@ -14,9 +14,10 @@ git clone https://github.com/denyall-dev/k8s-lab && cd k8s-lab
 ## What this lab is for
 
 Not only a cluster to experiment with Kubernetes. Together with a free GitHub
-organization it is a complete delivery pipeline you own end to end: your app's
-CI builds and publishes an image, commits the new tag to your GitOps
-repository, and Argo CD in the lab deploys it, next to a platform with an
+organization it is a complete delivery pipeline you own end to end: you merge a
+pull request, your app's CI builds and publishes an image and proposes it to
+your GitOps repository, where it becomes a pull request too, and Argo CD in the
+lab deploys it, next to a platform with an
 identity provider, an authorization service, a secrets manager and TLS from a
 local CA. That is enough to learn the whole path, from writing and testing a
 service, through continuous delivery, to securing every step (DevSecOps).
@@ -124,7 +125,8 @@ git config --global core.autocrlf false   # before cloning: keep the repository'
 
 # CI/CD with your GitHub organization (docs/cicd.md)
 ./lab apps                 # Argo CD ApplicationSet for [apps] repo_url
-./lab deploy-key <app>     # let <app>'s CI push to your deployment repository
+./lab protect <repo>...    # main of your repositories: pull requests only, squash, required checks
+./lab deploy-key <app>     # let <app>'s CI propose images to your deployment repository
 ./lab runner [--count N]   # self-hosted runners for [github] org, as containers
 ./lab runner-status
 ./lab runner-remove

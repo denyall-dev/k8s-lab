@@ -1,4 +1,5 @@
 """Run: python3 -m unittest discover tests"""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -40,6 +41,29 @@ class DeployKey(unittest.TestCase):
         with self.assertRaises(LabError):
             ci.deploy_key(SimpleNamespace(github_org="", apps_repo_url="x"), ["a"])
 
+
+
+class Protect(unittest.TestCase):
+    def run_protect(self, repos):
+        calls = []
+        outs = {".private": "false", ".id": "", ".can_approve_pull_request_reviews": "true"}
+
+        def fake_out(args, **kw):
+            return next((v for k, v in outs.items() if k in " ".join(args)), "")
+
+        cfg = SimpleNamespace(github_org="acme", apps_repo_url="https://github.com/acme/deployment.git")
+        with mock.patch.object(ci, "run", side_effect=lambda a, **kw: calls.append((a, kw))), \
+                mock.patch.object(ci, "out", side_effect=fake_out), mock.patch.object(ci, "require_tools"), \
+                mock.patch.object(ci, "info"), mock.patch.object(ci, "step"):
+            ci.protect(cfg, repos)
+        return [json.loads(kw["input"]) for a, kw in calls if "rulesets" in a[-3]]
+
+    def test_app_requires_checks_deployment_does_not(self):
+        app, dep = self.run_protect(["sample-app", "deployment"])
+        types = lambda r: [x["type"] for x in r["rules"]]  # noqa: E731
+        self.assertIn("required_status_checks", types(app))
+        self.assertNotIn("required_status_checks", types(dep))
+        self.assertEqual(app["bypass_actors"][0]["bypass_mode"], "pull_request")
 
 if __name__ == "__main__":
     unittest.main()
