@@ -69,7 +69,7 @@ k3d nodes are containers sharing one Docker VM kernel. For those, use
 
 - Docker with **at least 6 GB of memory** (Docker Desktop: Settings → Resources; 8 GB recommended)
 - `k3d`, `kubectl`, `helm`, `openssl`, and Python 3.9+ (macOS's built-in `python3` is enough; no pip packages)
-- Free host ports 80 and 443
+- Free host ports 80 and 443, and 6550 on 127.0.0.1 (the Kubernetes API)
 
 On macOS: `brew install k3d kubectl helm`.
 
@@ -97,6 +97,8 @@ git config --global core.autocrlf false   # before cloning: keep the repository'
   ```
 
 - Ports 80 and 443 must be free on Windows: stop IIS (`W3SVC`) or anything else listening there.
+  The Kubernetes API is on 127.0.0.1:6550, below the range Hyper-V and WSL reserve ports in
+  (`netsh interface ipv4 show excludedportrange protocol=tcp`).
 - `*.127.0.0.1.nip.io` needs a DNS server that answers with a loopback address. Some routers
   and corporate resolvers drop such answers (DNS rebinding protection); `nslookup
   keycloak.127.0.0.1.nip.io` then fails. Use another resolver (for example 1.1.1.1) or add
