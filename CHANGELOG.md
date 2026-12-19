@@ -5,6 +5,33 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.3.0](https://github.com/denyall-dev/k8s-lab/compare/v0.2.0...v0.3.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* Keycloak and OpenFGA move to branch keycloak-openfga ([#11](https://github.com/denyall-dev/k8s-lab/issues/11))
+
+### Features
+
+* Keycloak and OpenFGA move to branch keycloak-openfga ([#11](https://github.com/denyall-dev/k8s-lab/issues/11)) ([a22a49d](https://github.com/denyall-dev/k8s-lab/commit/a22a49da546fde09cb7758b6b0a5e323cca64db4))
+
+
+### Bug Fixes
+
+* ./lab up waits for an upgrade to reach the cluster ([#8](https://github.com/denyall-dev/k8s-lab/issues/8)) ([9be304b](https://github.com/denyall-dev/k8s-lab/commit/9be304b7df2647dc2a9582a67b8b8ef3e15b0ef3))
+* the Kubernetes API listens on 127.0.0.1:6550 ([#10](https://github.com/denyall-dev/k8s-lab/issues/10)) ([c127929](https://github.com/denyall-dev/k8s-lab/commit/c127929671d0cdb60ae35d8926c782726260f7c6))
+
+
+### Component Updates
+
+* update every component to its latest stable release ([#9](https://github.com/denyall-dev/k8s-lab/issues/9)) ([4bd76d4](https://github.com/denyall-dev/k8s-lab/commit/4bd76d4b153e534bcea1ddf227476dc773d7f720))
+
+
+### Documentation
+
+* install everything on Windows with winget ([#7](https://github.com/denyall-dev/k8s-lab/issues/7)) ([8833088](https://github.com/denyall-dev/k8s-lab/commit/8833088c618bef764155b602ec28adbedfe2e42e))
+
 ## [0.2.0](https://github.com/denyall-dev/k8s-lab/compare/v0.1.2...v0.2.0) (2026-12-12)
 
 
