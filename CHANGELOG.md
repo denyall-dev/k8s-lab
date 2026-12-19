@@ -5,6 +5,13 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.3.1](https://github.com/denyall-dev/k8s-lab/compare/v0.3.0...v0.3.1) (2026-12-19)
+
+
+### Component Updates
+
+* images with fewer known vulnerabilities ([#14](https://github.com/denyall-dev/k8s-lab/issues/14)) ([119c6a6](https://github.com/denyall-dev/k8s-lab/commit/119c6a648a42ff7a2c40a9d61ffecb25d0b97d38))
+
 ## [0.3.0](https://github.com/denyall-dev/k8s-lab/compare/v0.2.0...v0.3.0) (2026-12-19)
 
 
