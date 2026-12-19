@@ -130,6 +130,7 @@ def install_argocd(cfg: Config, kube: Kube) -> None:
     step(f"Installing Argo CD (chart {cfg.argocd_chart})")
     values = {
         "global": {"domain": cfg.host("argocd")},
+        "redis": {"image": {"tag": cfg.argocd_redis_tag}},
         "configs": {
             "params": {"server.insecure": True},
             "cm": {"resource.customizations.health.argoproj.io_Application": APPLICATION_HEALTH},
