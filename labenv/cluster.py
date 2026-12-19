@@ -51,6 +51,10 @@ def agent_count(cluster: dict) -> int:
     return sum(1 for n in cluster.get("nodes", []) if n.get("role") == "agent")
 
 
+# Below the dynamic port range (49152 and up on Windows, 32768 and up on Linux).
+API_PORT = 6550
+
+
 def k3d_config(cfg: Config) -> dict:
     """k3d's cluster config (k3d reads YAML; JSON is valid YAML)."""
     if cfg.agents < 0:
@@ -62,6 +66,10 @@ def k3d_config(cfg: Config) -> dict:
         "servers": 1,
         "agents": cfg.agents,
         "image": cfg.k3s_image,
+        # Without this k3d publishes the API on a random port on all interfaces. On Windows
+        # that port comes from the range Hyper-V and WSL reserve blocks in, so creation can
+        # fail with "address already in use"; and the API is no one else's business.
+        "kubeAPI": {"hostIP": "127.0.0.1", "hostPort": str(API_PORT)},
         "ports": [
             {"port": "443:443", "nodeFilters": ["loadbalancer"]},
             {"port": "80:80", "nodeFilters": ["loadbalancer"]},
