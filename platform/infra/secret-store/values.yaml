@@ -27,9 +27,10 @@ tls:
   secret: vault-tls
   namespace: vault
 # ClusterSecretStore lab-ca (templates/lab-ca.yaml): the lab CA certificate for
-# the namespaces in `consumers`, from the CA-only Secret below. Add a namespace
-# here when its workloads call https://<service>.<domain>.
+# the namespaces in `consumers`, from the CA-only Secret below, which ./lab
+# creates next to the CA's key Secret. Add a namespace here when its workloads
+# call https://<service>.<domain>.
 labCa:
-  namespace: keycloak
-  secret: keycloak-lab-ca
-  consumers: [openfga]
+  namespace: cert-manager
+  secret: lab-ca-public
+  consumers: []

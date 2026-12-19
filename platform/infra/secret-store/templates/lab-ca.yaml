@@ -1,7 +1,7 @@
 {{- /*
 The lab CA certificate (public) for workloads that call https://<service>.<domain>
 and must trust it: ClusterSecretStore lab-ca copies `ca.crt` of the
-CA-only Secret keycloak/keycloak-lab-ca (infra/keycloak/templates/lab-ca.yaml)
+CA-only Secret cert-manager/lab-ca-public (created by ./lab, labenv/secrets.py)
 into the namespaces listed here. It reads through the Kubernetes API as a
 ServiceAccount that may get that one Secret and nothing else; its token Secret
 is filled by Kubernetes, never by git.

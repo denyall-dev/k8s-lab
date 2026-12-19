@@ -23,7 +23,7 @@ flowchart LR
     runner["self-hosted runners<br/>(optional, ./lab runner)"]
     subgraph k8s["k8s-lab cluster"]
       argo["Argo CD"]
-      platform["platform: Keycloak, OpenFGA,<br/>Vault, ESO, Postgres, cert-manager"]
+      platform["platform: Vault, ESO,<br/>Postgres, cert-manager"]
       apps["your apps<br/>app-sample-app"]
     end
   end
@@ -310,6 +310,9 @@ it, roughly in the order a team meets them.
 - Databases: a CloudNativePG database per app, migrations, credentials from Vault.
 
 ### Identity and access in the pipeline and the app
+
+Keycloak and OpenFGA come with branch `keycloak-openfga` of k8s-lab
+([README](../README.md#keycloak-and-openfga)).
 
 - OIDC login for the app with Keycloak; service-to-service tokens, audiences.
 - Authorization with OpenFGA: ReBAC in the app, policy as code, tests for it.

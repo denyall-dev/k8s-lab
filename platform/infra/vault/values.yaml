@@ -3,7 +3,7 @@
 # `./lab up`, never from here; nothing in
 # this repository holds an unseal key or a token.
 global:
-  tlsDisable: true          # TLS terminates at the ingress, as for Keycloak
+  tlsDisable: true          # TLS terminates at the ingress
 injector:
   enabled: false            # services get secrets through ESO, not the agent injector
 csi:

@@ -15,7 +15,7 @@ from typing import Dict, List
 from .config import Config
 from .sh import info, run
 
-GENERATED = ["pg_keycloak", "pg_openfga", "vault_verify"]
+GENERATED = ["vault_verify"]
 
 
 def load_or_generate(cfg: Config) -> Dict[str, str]:
@@ -60,22 +60,14 @@ def manifests(cfg: Config, values: Dict[str, str]) -> List[dict]:
                 "stringData": data}
 
     ca = cfg.ca_dir
-    pg_host = "pg-rw.postgres.svc.cluster.local:5432"
     return [
-        ns("cert-manager"), ns("postgres"), ns("keycloak"), ns("openfga"),
+        ns("cert-manager"), ns("postgres"),
         secret("cert-manager", "local-ca",
                {"tls.crt": (ca / "ca.crt").read_text(), "tls.key": (ca / "ca.key").read_text()},
                "kubernetes.io/tls"),
-        secret("postgres", "pg-role-keycloak",
-               {"username": "keycloak", "password": values["pg_keycloak"]}, "kubernetes.io/basic-auth"),
-        secret("postgres", "pg-role-openfga",
-               {"username": "openfga", "password": values["pg_openfga"]}, "kubernetes.io/basic-auth"),
-        secret("keycloak", "keycloak-bootstrap-admin",
-               {"username": cfg.keycloak_admin_user, "password": cfg.keycloak_admin_password}),
-        secret("keycloak", "keycloak-db",
-               {"username": "keycloak", "password": values["pg_keycloak"]}),
-        secret("openfga", "openfga-datastore",
-               {"uri": f"postgres://openfga:{values['pg_openfga']}@{pg_host}/openfga?sslmode=require"}),
+        # The certificate alone, never the key: ClusterSecretStore lab-ca hands it to pods
+        # that call https://<service>.<domain> (platform/infra/secret-store/templates/lab-ca.yaml).
+        secret("cert-manager", "lab-ca-public", {"ca.crt": (ca / "ca.crt").read_text()}),
     ]
 
 

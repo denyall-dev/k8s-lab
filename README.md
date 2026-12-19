@@ -2,9 +2,12 @@
 
 One command brings up a local Kubernetes security lab in Docker: a k3d cluster,
 Argo CD, and a platform synced from this repository by GitOps (cert-manager,
-PostgreSQL via CloudNativePG, Keycloak, OpenFGA, Vault and External Secrets
-Operator), all on HTTPS with a local CA. It is the environment for the hands-on
-labs on [denyall.dev](https://denyall.dev).
+PostgreSQL via CloudNativePG, Vault and External Secrets Operator), all on
+HTTPS with a local CA. It is the environment for the hands-on labs on
+[denyall.dev](https://denyall.dev).
+
+Keycloak (OIDC) and OpenFGA (authorization) are on branch
+[`keycloak-openfga`](#keycloak-and-openfga), for the labs that need them.
 
 ```sh
 git clone https://github.com/denyall-dev/k8s-lab && cd k8s-lab
@@ -17,9 +20,8 @@ Not only a cluster to experiment with Kubernetes. Together with a free GitHub
 organization it is a complete delivery pipeline you own end to end: you merge a
 pull request, your app's CI builds and publishes an image and proposes it to
 your GitOps repository, where it becomes a pull request too, and Argo CD in the
-lab deploys it, next to a platform with an
-identity provider, an authorization service, a secrets manager and TLS from a
-local CA. That is enough to learn the whole path, from writing and testing a
+lab deploys it, next to a platform with a secrets manager, a database and TLS
+from a local CA. That is enough to learn the whole path, from writing and testing a
 service, through continuous delivery, to securing every step (DevSecOps).
 Setup and a map of topics: **[docs/cicd.md](docs/cicd.md)**; templates
 [sample-app](https://github.com/denyall-dev/sample-app) and
@@ -37,14 +39,13 @@ Use it for:
   attacks on the pipeline itself: poisoned pull requests, over-broad tokens,
   a compromised self-hosted runner.
 
-- **Identity and OIDC.** Keycloak issues tokens at the same HTTPS URL for the
-  browser and for pods, so issuer checks, audience checks and JWKS rotation
-  behave as in production. Labs: OIDC login for a service, client credentials,
-  token exchange and delegation, `private_key_jwt`, workload identity with
-  Kubernetes service account tokens, broken-issuer and wrong-audience bugs.
-- **Authorization.** OpenFGA with OIDC authentication: relationship-based
-  access control (ReBAC), modelling and testing authorization models, policy
-  checks in a service, what happens when the check is skipped or cached.
+- **Identity, OIDC and authorization**, on branch
+  [`keycloak-openfga`](#keycloak-and-openfga). Keycloak issues tokens at the
+  same HTTPS URL for the browser and for pods, so issuer checks, audience
+  checks and JWKS rotation behave as in production. OpenFGA with OIDC
+  authentication adds relationship-based access control (ReBAC). Labs: OIDC
+  login for a service, client credentials, token exchange, workload identity,
+  authorization models and the checks a service makes with them.
 - **Secrets.** Vault (KV v2, Kubernetes auth) and External Secrets Operator:
   secret delivery without the Vault agent, least-privilege policies, what a
   sealed Vault or a broken store looks like, rotation.
@@ -133,9 +134,9 @@ Install everything with winget, in PowerShell:
   (`netsh interface ipv4 show excludedportrange protocol=tcp`).
 - `*.127.0.0.1.nip.io` needs a DNS server that answers with a loopback address. Some routers
   and corporate resolvers drop such answers (DNS rebinding protection); `nslookup
-  keycloak.127.0.0.1.nip.io` then fails. Use another resolver (for example 1.1.1.1) or add
+  vault.127.0.0.1.nip.io` then fails. Use another resolver (for example 1.1.1.1) or add
   the hosts to `C:\Windows\System32\drivers\etc\hosts` from an administrator editor:
-  `127.0.0.1 keycloak.127.0.0.1.nip.io openfga.127.0.0.1.nip.io vault.127.0.0.1.nip.io argocd.127.0.0.1.nip.io`.
+  `127.0.0.1 vault.127.0.0.1.nip.io argocd.127.0.0.1.nip.io`.
   Pods are not affected: CoreDNS answers for the domain itself.
 - `./lab trust-ca` adds the CA to the current user's Root store (`certutil -user`, no
   administrator); Windows shows a security warning to confirm. Edge and Chrome use that
@@ -148,7 +149,7 @@ Install everything with winget, in PowerShell:
 ```sh
 ./lab up          # create everything, wait for it, verify it (~10 min the first time)
 ./lab trust-ca    # once per machine: trust the local root CA so browsers accept the certificates
-./lab creds       # Keycloak, Argo CD and Vault credentials
+./lab creds       # Argo CD and Vault credentials
 ./lab status      # Argo CD sync/health per component, and whether Vault is sealed
 ./lab version     # this checkout's release, and the platform revision it deploys
 ./lab verify      # re-run the end-to-end checks
@@ -170,13 +171,29 @@ Endpoints, with the default domain:
 
 | Service | URL |
 | --- | --- |
-| Keycloak | https://keycloak.127.0.0.1.nip.io (realm `lab` is yours to add clients and users to) |
-| OpenFGA API | https://openfga.127.0.0.1.nip.io (OIDC: a Keycloak token from realm `lab` with `aud` `openfga`) |
 | Vault | https://vault.127.0.0.1.nip.io (UI login: root token from `./lab creds`) |
 | Argo CD | https://argocd.127.0.0.1.nip.io |
 
 The same URLs work from inside the cluster: CoreDNS rewrites `*.<domain>` to the
-ingress, so a service validating Keycloak tokens uses the issuer URL a browser sees.
+ingress, so a pod reaches a service at the URL a browser uses, with the same certificate.
+
+### Keycloak and OpenFGA
+
+Branch `keycloak-openfga` is `main` plus Keycloak (operator and server, realm `lab`)
+and OpenFGA (OIDC authentication against realm `lab`), with their databases in
+PostgreSQL, and `verify` checks for both. Its `lab.ini` points Argo CD at that branch:
+
+```sh
+git checkout keycloak-openfga
+./lab up          # on an existing cluster: adds Keycloak and OpenFGA
+```
+
+It adds https://keycloak.127.0.0.1.nip.io and https://openfga.127.0.0.1.nip.io.
+`git checkout main && ./lab up` removes them again. What stays: their empty
+namespaces, the Keycloak CRDs, and their databases and roles in PostgreSQL
+(CloudNativePG keeps a database when its `Database` resource is deleted). A cluster made from that
+branch before it deleted on removal (or from v0.2.0 or older) keeps them running
+instead: `./lab down && ./lab up` gives a clean cluster.
 
 ## Configuration
 
@@ -223,8 +240,6 @@ docker start k3d-k8s-lab-agent-1
 
 What happens with the default platform (checked with `agents = 2`):
 
-- **Drain a node running Keycloak:** Keycloak is rescheduled on another node
-  and keeps working.
 - **Drain the node running Postgres:** the drain does not finish. CloudNativePG
   sets a PodDisruptionBudget (`postgres/pg-primary`) that forbids evicting the
   only instance, so `kubectl drain` retries until its timeout. Run
@@ -253,20 +268,20 @@ Sync order:
 | Wave | Applications |
 | --- | --- |
 | -2 | cert-manager, cloudnative-pg, external-secrets (operators and CRDs) |
-| -1 | cert-manager-issuers, keycloak-operator |
+| -1 | cert-manager-issuers |
 | 0 | postgres, vault |
-| 1 | keycloak, openfga, secret-store |
+| 1 | secret-store |
 
 ## What `up` does
 
 1. Checks tools and Docker memory.
 2. Creates the k3d cluster (k3s pinned in `lab.ini`) with host ports 80/443 on its load balancer.
 3. Adds the CoreDNS rewrite for `*.<domain>`.
-4. Creates per-machine secrets and the root CA, generated once into `~/.local/share/k8s-lab` and reused: Postgres role passwords and the CA cert-manager signs with.
+4. Creates per-machine secrets and the root CA, generated once into `~/.local/share/k8s-lab` and reused: the CA cert-manager signs with, and a CA-only copy of it for pods.
 5. Installs Argo CD with Helm and creates the `root` Application pointing at `platform/` in the configured repository.
 6. Waits until every Application is Synced and Healthy.
 7. Initializes Vault on the first run (unseal key and root token go to `~/.local/share/k8s-lab/vault-init.json`, mode 0600), unseals it on every run, and with the root token creates the KV v2 mount `secret/`, Kubernetes auth, and the `external-secrets` role and policy the `ClusterSecretStore` logs in with. Every Vault step is idempotent.
-8. Runs `verify`: same issuer and certificate from host and pod, OpenFGA refuses requests without a valid token, Vault unsealed, the store Ready, and one `ExternalSecret` synced from Vault.
+8. Runs `verify`: the host and a pod reach `https://vault.<domain>` with the lab CA and see the same certificate, Vault unsealed, the store Ready, and one `ExternalSecret` synced from Vault.
 
 Data lives in the cluster's volumes: it survives `stop`/`start` and reboots, and is deleted by `down`.
 
@@ -317,7 +332,7 @@ the nodes or the control plane themselves.
 | --- | --- | --- |
 | A full CI/CD pipeline with a free GitHub org: code → CI → image → GitOps → running app | **yes**, wired: `./lab apps`, `deploy-key`, `runner` ([docs/cicd.md](docs/cicd.md)) | Argo CD is there, the pipeline is not wired |
 | DevSecOps on that pipeline: scanning, SBOM, signing, admission policies, attacks on CI | **yes** | possible, more manual |
-| Identity and authorization: OIDC, token exchange, workload identity, OpenFGA | **yes**, Keycloak and OpenFGA included, HTTPS | no Keycloak/OpenFGA |
+| Identity and authorization: OIDC, token exchange, workload identity, OpenFGA | **yes**, branch `keycloak-openfga`, HTTPS | no Keycloak/OpenFGA |
 | Secrets: Vault + External Secrets | yes | yes |
 | TLS and PKI: cert-manager, local CA, mTLS | **yes** | HTTP only |
 | Scheduling, drains, node failure, NetworkPolicy across nodes | yes, with `agents` (nodes are containers) | **yes**, real VMs |
