@@ -49,3 +49,54 @@ class Revision(unittest.TestCase):
             self.assertEqual(config.default_revision(), "main")
         with mock.patch.object(config.subprocess, "run", side_effect=OSError):
             self.assertEqual(config.default_revision(), "main")
+
+
+class WaitForPlatform(unittest.TestCase):
+    NAMES = ("root", "cert-manager", "cert-manager-issuers", "cloudnative-pg", "postgres",
+             "keycloak-operator", "keycloak", "openfga", "external-secrets", "vault", "secret-store")
+
+    def run_wait(self, argo):
+        """argo(apps, annotated) advances a fake Argo CD one step per poll."""
+        apps = {n: {"metadata": {"name": n}, "status": {"sync": {"status": "Synced"},
+                                                        "health": {"status": "Healthy"}}} for n in self.NAMES}
+        polls = []
+
+        def kubectl(*args, **kw):
+            if args[0] == "annotate":
+                for n in args[4:-2]:
+                    apps[n]["metadata"].setdefault("annotations", {})[cluster.REFRESH] = "normal"
+
+        def get_json(*args):
+            argo(apps, len(polls))
+            polls.append({n: cluster.state(a) for n, a in apps.items()})
+            return {"items": list(apps.values())}
+
+        kube = mock.Mock(kubectl=mock.Mock(side_effect=kubectl), get_json=mock.Mock(side_effect=get_json))
+        with mock.patch.object(cluster, "step"), mock.patch.object(cluster, "info"), \
+                mock.patch.object(cluster.time, "sleep"):
+            cluster.wait_for_platform(kube)
+        return polls
+
+    def test_stale_synced_healthy_is_not_trusted(self):
+        # Argo CD notices the new revision on its 3rd poll: root syncs, vault rolls out.
+        def argo(apps, poll):
+            if poll == 2:
+                apps["root"]["metadata"]["annotations"].clear()
+                apps["root"]["operation"] = {"sync": {}}
+                apps["vault"]["status"]["sync"]["status"] = "OutOfSync"
+            if poll == 4:
+                del apps["root"]["operation"]
+            if poll == 6:
+                for a in apps.values():
+                    a["metadata"].get("annotations", {}).clear()
+            if poll == 8:
+                apps["vault"]["status"]["sync"]["status"] = "Synced"
+        polls = self.run_wait(argo)
+        self.assertEqual(len(polls), 9)
+        self.assertTrue(all(s == "Synced/Healthy" for s in polls[-1].values()))
+
+    def test_unchanged_platform_returns_after_the_refreshes(self):
+        def argo(apps, poll):
+            for a in apps.values():
+                a["metadata"].get("annotations", {}).clear()
+        self.assertEqual(len(self.run_wait(argo)), 2)
