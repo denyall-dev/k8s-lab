@@ -279,7 +279,7 @@ def wait_for_platform(kube: Kube, timeout_s: int = 1200) -> None:
     step("Waiting for Argo CD to sync the platform (first run pulls images; ~5-10 min)")
     deadline, last = time.time() + timeout_s, None
     expected = {"root", "cert-manager", "cert-manager-issuers", "cloudnative-pg",
-                "postgres", "keycloak-operator", "keycloak", "openfga",
+                "postgres",
                 # Healthy even while Vault is sealed and the store cannot log in;
                 # vault.bootstrap fixes both after this wait.
                 "external-secrets", "vault", "secret-store"}

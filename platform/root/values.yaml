@@ -9,9 +9,6 @@ clusterIssuer: local-ca
 versions:
   certManager: v1.22.0       # jetstack/cert-manager chart
   cloudnativePg: 0.30.0      # cnpg/cloudnative-pg chart, operator 1.31.0
-  keycloak: 26.8.3           # keycloak/keycloak-k8s-resources tag = operator = server image
-  openfga: 0.4.4             # openfga/openfga chart, server v1.23.1
-  openfgaImage: v1.23.1@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54
   vault: 0.35.0              # hashicorp/vault chart
   vaultImage: 2.2.2          # hashicorp/vault server image; bump together with the chart
   externalSecrets: 3.0.0     # external-secrets/external-secrets chart = operator v3.0.0

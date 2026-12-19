@@ -34,8 +34,6 @@ class Config:
     state_dir: Path
     agents: int
     min_docker_memory_gb: int
-    keycloak_admin_user: str
-    keycloak_admin_password: str
     k3s_image: str
     github_org: str
     apps_repo_url: str
@@ -77,8 +75,6 @@ def load() -> Config:
         state_dir=Path(os.path.expanduser(get("lab", "state_dir"))),
         agents=int(get("lab", "agents")),
         min_docker_memory_gb=int(get("lab", "min_docker_memory_gb")),
-        keycloak_admin_user=get("keycloak", "admin_user"),
-        keycloak_admin_password=get("keycloak", "admin_password"),
         k3s_image=get("versions", "k3s_image"),
         github_org=get("github", "org").strip(),
         apps_repo_url=get("apps", "repo_url").strip(),

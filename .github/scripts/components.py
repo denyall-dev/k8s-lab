@@ -17,8 +17,7 @@ rows.append(("Argo CD chart", ini["versions"]["argocd_chart"], ""))
 
 NAMES = {
     "certManager": "cert-manager chart", "cloudnativePg": "CloudNativePG chart",
-    "keycloak": "Keycloak operator and server", "openfga": "OpenFGA chart",
-    "openfgaImage": "OpenFGA server", "vault": "Vault chart", "vaultImage": "Vault server",
+    "vault": "Vault chart", "vaultImage": "Vault server",
     "externalSecrets": "External Secrets Operator chart",
 }
 block = False

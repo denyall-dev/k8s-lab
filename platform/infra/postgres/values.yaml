@@ -4,9 +4,9 @@
 instances: 1
 storage: 5Gi
 imageName: ghcr.io/cloudnative-pg/postgresql:18.6
-databases:
-  - keycloak
-  - openfga
+# Add a name here for each consumer: database <name> owned by role <name>,
+# password in Secret postgres/pg-role-<name> (create it outside git).
+databases: []
 # Consumers that verify the server certificate (sslmode=verify-full) copy CloudNativePG's CA
 # certificate, never its key: templates/public-ca.yaml publishes ca.crt alone as Secret
 # pg-ca-public, which these ServiceAccounts may get. Example:

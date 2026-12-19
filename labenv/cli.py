@@ -34,7 +34,7 @@ def up(cfg, kube: Kube, args) -> None:
 
 def urls(cfg, kube: Kube, args) -> None:
     step("Endpoints")
-    for svc in ("keycloak", "openfga", "vault", "argocd"):
+    for svc in ("vault", "argocd"):
         info(f"https://{cfg.host(svc)}")
     info(f"kubectl context: {cfg.context}")
     info("credentials: ./lab creds")
@@ -47,7 +47,6 @@ def creds(cfg, kube: Kube, args) -> None:
         return base64.b64decode(obj["data"][field]).decode() if obj else "(not created yet)"
 
     step("Credentials (local lab only)")
-    info(f"Keycloak admin: {cfg.keycloak_admin_user} / {cfg.keycloak_admin_password}")
     info(f"Argo CD admin:  admin / {secret_field('argocd', 'argocd-initial-admin-secret', 'password')}")
     keys = vault.load_init(cfg)
     info(f"Vault root:     {keys['root_token'] if keys else '(not initialized yet)'}")
@@ -125,7 +124,7 @@ COMMANDS = {
     "unseal": (lambda c, k, a: vault.bootstrap(c, k),
                "unseal Vault after a pod or Docker restart (and re-apply its configuration)"),
     "status": (status, "show Argo CD application sync/health"),
-    "verify": (lambda c, k, a: verify.verify(c, k), "check TLS, issuer, OpenFGA auth and Vault/ESO from host and pod"),
+    "verify": (lambda c, k, a: verify.verify(c, k), "check TLS from host and pod, and Vault/ESO end to end"),
     "urls": (urls, "print endpoints"),
     "creds": (creds, "print local admin credentials"),
     "trust-ca": (trust_ca, "trust the local root CA on this machine"),
@@ -144,7 +143,7 @@ COMMANDS = {
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="lab", description="Local Kubernetes lab: k3d + Argo CD + Keycloak + OpenFGA + Vault")
+    parser = argparse.ArgumentParser(prog="lab", description="Local Kubernetes lab: k3d + Argo CD + Vault + External Secrets + PostgreSQL")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, (_, help_text) in COMMANDS.items():
         p = sub.add_parser(name, help=help_text)
