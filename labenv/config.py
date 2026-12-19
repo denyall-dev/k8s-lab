@@ -44,6 +44,7 @@ class Config:
     runner_labels: str
     runner_count: int
     argocd_chart: str
+    argocd_redis_tag: str
 
     @property
     def context(self) -> str:
@@ -85,4 +86,5 @@ def load() -> Config:
         runner_labels=get("runner", "labels"),
         runner_count=int(get("runner", "count")),
         argocd_chart=get("versions", "argocd_chart"),
+        argocd_redis_tag=get("versions", "argocd_redis_tag"),
     )

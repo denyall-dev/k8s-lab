@@ -45,7 +45,7 @@ def from_host(cfg: Config) -> Dict[str, str]:
 def from_pod(cfg: Config, kube: Kube) -> Dict[str, str]:
     result = kube.kubectl(
         "run", "lab-verify", "--rm", "-i", "--quiet", "--restart=Never",
-        "--image=alpine:3.22", "--namespace=default",
+        "--image=alpine:3.25.1", "--namespace=default",
         f"--env=CA_B64={secrets.ca_b64(cfg)}", f"--env=HOST={cfg.host('vault')}",
         f"--env=HEALTH_PATH={HEALTH}",
         "--command", "--", "sh", "-c", POD_SCRIPT, check=False)
