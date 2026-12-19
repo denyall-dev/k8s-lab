@@ -1,5 +1,10 @@
 # k8s-lab
 
+> **Branch `keycloak-openfga`.** The platform of `main` plus Keycloak (OIDC identity
+> provider) and OpenFGA (authorization), for the identity and authorization labs.
+> `git checkout keycloak-openfga && ./lab up`; this branch's `lab.ini` points Argo CD at
+> it. It is kept up to date with `main` by merging `main` into it.
+
 One command brings up a local Kubernetes security lab in Docker: a k3d cluster,
 Argo CD, and a platform synced from this repository by GitOps (cert-manager,
 PostgreSQL via CloudNativePG, Keycloak, OpenFGA, Vault and External Secrets
