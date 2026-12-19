@@ -232,15 +232,42 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
     kube.apply(*objects)
 
 
-def app_states(kube: Kube) -> Dict[str, str]:
+REFRESH = "argocd.argoproj.io/refresh"
+
+
+def applications(kube: Kube) -> Dict[str, dict]:
     apps = kube.get_json("applications.argoproj.io", "-n", "argocd") or {"items": []}
-    return {a["metadata"]["name"]: "{}/{}".format(
-                a.get("status", {}).get("sync", {}).get("status", "?"),
-                a.get("status", {}).get("health", {}).get("status", "?"))
-            for a in apps["items"]}
+    return {a["metadata"]["name"]: a for a in apps["items"]}
+
+
+def state(app: dict) -> str:
+    status = app.get("status", {})
+    return "{}/{}".format(status.get("sync", {}).get("status", "?"), status.get("health", {}).get("status", "?"))
+
+
+def app_states(kube: Kube) -> Dict[str, str]:
+    return {name: state(a) for name, a in applications(kube).items()}
+
+
+def settled(app: dict) -> bool:
+    """Argo CD has done the refresh we asked for and is not syncing: its status is current.
+    Argo CD removes the refresh annotation once it has compared the app with Git again."""
+    return (REFRESH not in app["metadata"].get("annotations", {}) and "operation" not in app
+            and app.get("status", {}).get("operationState", {}).get("phase") != "Running")
+
+
+def request_refresh(kube: Kube, names: List[str]) -> None:
+    if names:
+        kube.kubectl("annotate", "-n", "argocd", "applications.argoproj.io", *names,
+                     f"{REFRESH}=normal", "--overwrite")
 
 
 def wait_for_platform(kube: Kube, timeout_s: int = 1200) -> None:
+    """Wait until every platform Application is Synced/Healthy at the revision just applied.
+
+    On an existing cluster each one is Synced/Healthy at the old revision until Argo CD notices
+    the new one, so a state is trusted only after a refresh we asked for: first root's, which
+    rewrites the children for a new revision or chart version, then each child's."""
     step("Waiting for Argo CD to sync the platform (first run pulls images; ~5-10 min)")
     deadline, last = time.time() + timeout_s, None
     expected = {"root", "cert-manager", "cert-manager-issuers", "cloudnative-pg",
@@ -248,13 +275,23 @@ def wait_for_platform(kube: Kube, timeout_s: int = 1200) -> None:
                 # Healthy even while Vault is sealed and the store cannot log in;
                 # vault.bootstrap fixes both after this wait.
                 "external-secrets", "vault", "secret-store"}
+    request_refresh(kube, ["root"])
+    children_refreshed = False
     while time.time() < deadline:
-        states = app_states(kube)
+        apps = applications(kube)
+        states = {name: state(a) for name, a in apps.items()}
         if states != last:
             info("  ".join(f"{k}={v}" for k, v in sorted(states.items())))
             last = states
-        if expected <= states.keys() and all(states[n] == "Synced/Healthy" for n in expected):
-            return
+        root = apps.get("root")
+        if root and settled(root) and states["root"].startswith("Synced/"):
+            if not children_refreshed:
+                # A child root has not created yet starts fresh and needs no refresh.
+                request_refresh(kube, sorted(n for n in apps if n != "root"))
+                children_refreshed = True
+            elif expected <= apps.keys() and all(settled(apps[n]) and states[n] == "Synced/Healthy"
+                                                 for n in expected):
+                return
         time.sleep(10)
     pending: List[str] = sorted(n for n in expected if (last or {}).get(n) != "Synced/Healthy")
     raise LabError("Timed out waiting for: " + ", ".join(pending) +
