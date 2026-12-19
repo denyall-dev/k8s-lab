@@ -189,8 +189,11 @@ git checkout keycloak-openfga
 ```
 
 It adds https://keycloak.127.0.0.1.nip.io and https://openfga.127.0.0.1.nip.io.
-`git checkout main && ./lab up` removes them again, except what Argo CD does not
-prune (their namespaces and data): `./lab down && ./lab up` for a clean cluster.
+`git checkout main && ./lab up` removes them again. What stays: their empty
+namespaces, the Keycloak CRDs, and their databases and roles in PostgreSQL
+(CloudNativePG keeps a database when its `Database` resource is deleted). A cluster made from that
+branch before it deleted on removal (or from v0.2.0 or older) keeps them running
+instead: `./lab down && ./lab up` gives a clean cluster.
 
 ## Configuration
 
