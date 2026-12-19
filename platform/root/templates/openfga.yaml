@@ -3,6 +3,10 @@ kind: Application
 metadata:
   name: openfga
   namespace: argocd
+  # Deleting this Application (root prunes it when a checkout without it is
+  # deployed, such as main) deletes what it created, instead of leaving it running.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
