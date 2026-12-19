@@ -18,6 +18,16 @@ TOOLS = {
     "openssl": "brew install openssl  |  Git for Windows ships it (winget install Git.Git)",
 }
 
+# The winget package of each tool, for one install line on Windows.
+WINGET = {
+    "docker": "Docker.DockerDesktop",
+    "k3d": "k3d.k3d",
+    "kubectl": "Kubernetes.kubectl",
+    "helm": "Helm.Helm",
+    "gh": "GitHub.cli",
+    "openssl": "Git.Git",
+}
+
 
 def which(name: str) -> Optional[str]:
     """The tool's path. On Windows openssl is usually only inside Git for Windows, which
@@ -53,7 +63,22 @@ def require_tools(*names: str) -> None:
     missing = [n for n in names if which(n) is None]
     if missing:
         hints = "\n".join(f"  {n}: {TOOLS.get(n, '')}" for n in missing)
+        if WINDOWS:
+            hints += "\n" + winget_hint(missing)
         raise LabError(f"Missing tools:\n{hints}")
+
+
+def winget_hint(missing: List[str]) -> str:
+    """One winget command for every missing tool that has a package, and what else Windows needs."""
+    ids = [WINGET[n] for n in missing if n in WINGET]
+    if not ids:
+        return ""
+    lines = ["Install them all with winget, then open a new terminal so PATH is updated:",
+             "  winget install -e " + " ".join(ids)]
+    if "docker" in missing:
+        lines.append("Docker Desktop needs WSL2: run `wsl --install --no-distribution` as administrator and reboot.")
+    lines.append("From an administrator shell add `--scope machine`. Full steps: README.md, \"Windows\".")
+    return "\n".join(lines)
 
 
 def run(args: List[str], *, input: Optional[str] = None, check: bool = True,
