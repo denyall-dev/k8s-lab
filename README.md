@@ -74,7 +74,7 @@ k3d nodes are containers sharing one Docker VM kernel. For those, use
 
 - Docker with **at least 6 GB of memory** (Docker Desktop: Settings → Resources; 8 GB recommended)
 - `k3d`, `kubectl`, `helm`, `openssl`, and Python 3.9+ (macOS's built-in `python3` is enough; no pip packages)
-- Free host ports 80 and 443
+- Free host ports 80 and 443, and 6550 on 127.0.0.1 (the Kubernetes API)
 
 On macOS: `brew install k3d kubectl helm`.
 
@@ -83,10 +83,42 @@ On macOS: `brew install k3d kubectl helm`.
 `./lab` runs natively on Windows 10/11 x64, from Git Bash (`./lab up`) or PowerShell
 (`.\lab up`, through `lab.cmd`), against Docker Desktop on its WSL2 backend.
 
-```powershell
-winget install Python.Python.3.12 Git.Git Docker.DockerDesktop k3d.k3d Kubernetes.kubectl Helm.Helm
-git config --global core.autocrlf false   # before cloning: keep the repository's LF line endings
-```
+Install everything with winget, in PowerShell:
+
+1. WSL2, which Docker Desktop runs on, from an **administrator** PowerShell, then reboot:
+
+   ```powershell
+   wsl --install --no-distribution
+   ```
+
+   If that only answers "The Windows Subsystem for Linux is not installed", turn the features
+   on and install WSL's package instead, then reboot:
+
+   ```powershell
+   dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+   dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+   winget install -e Microsoft.WSL
+   ```
+
+2. The tools:
+
+   ```powershell
+   winget install -e Python.Python.3.12 Git.Git Docker.DockerDesktop k3d.k3d Kubernetes.kubectl Helm.Helm
+   ```
+
+   From an administrator shell winget refuses per-user packages ("not permitted from an
+   administrator context"); add `--scope machine`, or run it from a normal shell.
+
+3. Open a **new** terminal (winget changes `PATH`), start Docker Desktop once and accept its
+   terms, and check: `docker info`, `k3d version`, `kubectl version --client`, `helm version`.
+
+4. Before cloning, keep the repository's LF line endings:
+
+   ```powershell
+   git config --global core.autocrlf false
+   ```
+
+`./lab up` names any tool still missing, with the winget command that installs it.
 
 - Python from python.org (the winget package), not the Microsoft Store `python3` alias:
   `./lab` tries `python3` and then `python`, and the alias only opens the Store.
@@ -102,6 +134,8 @@ git config --global core.autocrlf false   # before cloning: keep the repository'
   ```
 
 - Ports 80 and 443 must be free on Windows: stop IIS (`W3SVC`) or anything else listening there.
+  The Kubernetes API is on 127.0.0.1:6550, below the range Hyper-V and WSL reserve ports in
+  (`netsh interface ipv4 show excludedportrange protocol=tcp`).
 - `*.127.0.0.1.nip.io` needs a DNS server that answers with a loopback address. Some routers
   and corporate resolvers drop such answers (DNS rebinding protection); `nslookup
   keycloak.127.0.0.1.nip.io` then fails. Use another resolver (for example 1.1.1.1) or add

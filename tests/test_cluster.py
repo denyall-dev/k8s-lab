@@ -26,6 +26,9 @@ class K3dConfig(unittest.TestCase):
         ports = cluster.k3d_config(cfg(2))["ports"]
         self.assertTrue(all(p["nodeFilters"] == ["loadbalancer"] for p in ports))
 
+    def test_api_is_on_loopback_at_a_fixed_port(self):
+        self.assertEqual(cluster.k3d_config(cfg(0))["kubeAPI"], {"hostIP": "127.0.0.1", "hostPort": "6550"})
+
     def test_negative_is_refused(self):
         with self.assertRaises(LabError):
             cluster.k3d_config(cfg(-1))
