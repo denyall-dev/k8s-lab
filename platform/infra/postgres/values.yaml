@@ -3,7 +3,9 @@
 # (./lab generates them).
 instances: 1
 storage: 5Gi
-imageName: ghcr.io/cloudnative-pg/postgresql:18.6
+# minimal: PostgreSQL without the barman-cloud backup tools, which the lab does not
+# use, on Debian 13. The plain tag (18.6) is the legacy image on Debian 11.
+imageName: ghcr.io/cloudnative-pg/postgresql:18.6-minimal-trixie
 databases:
   - keycloak
   - openfga

@@ -14,6 +14,7 @@ ini = configparser.ConfigParser()
 ini.read(ROOT / "lab.ini")
 rows.append(("k3s (Kubernetes)", ini["versions"]["k3s_image"].split(":")[-1], ""))
 rows.append(("Argo CD chart", ini["versions"]["argocd_chart"], ""))
+rows.append(("Argo CD Redis", ini["versions"]["argocd_redis_tag"], "overrides the chart's"))
 
 NAMES = {
     "certManager": "cert-manager chart", "cloudnativePg": "CloudNativePG chart",

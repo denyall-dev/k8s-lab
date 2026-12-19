@@ -70,7 +70,7 @@ def from_host(cfg: Config, forged: str) -> Dict[str, str]:
 def from_pod(cfg: Config, kube: Kube, forged: str) -> Dict[str, str]:
     result = kube.kubectl(
         "run", "lab-verify", "--rm", "-i", "--quiet", "--restart=Never",
-        "--image=alpine:3.22", "--namespace=default",
+        "--image=alpine:3.25.1", "--namespace=default",
         f"--env=CA_B64={secrets.ca_b64(cfg)}", f"--env=KC_HOST={cfg.host('keycloak')}",
         f"--env=FGA_HOST={cfg.host('openfga')}", f"--env=FGA_FORGED={forged}",
         "--command", "--", "sh", "-c", POD_SCRIPT, check=False)
