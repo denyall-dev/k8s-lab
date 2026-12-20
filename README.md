@@ -141,6 +141,10 @@ Install everything with winget, in PowerShell:
 - `./lab trust-ca` adds the CA to the current user's Root store (`certutil -user`, no
   administrator); Windows shows a security warning to confirm. Edge and Chrome use that
   store; Firefox needs the file imported by hand.
+- `curl` on Windows (Windows' own `curl.exe`, and the one in Git Bash) uses Schannel,
+  which also asks whether a certificate was revoked. The lab CA publishes no revocation
+  list, so `curl --cacert ...` fails with "the revocation status is unknown". Add
+  `--ssl-no-revoke`.
 - State (secrets, CA, Vault's unseal key) is in `%UserProfile%\.local\share\k8s-lab`.
   Mode `0600` means nothing on Windows; the file is private because the user profile is.
 

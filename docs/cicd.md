@@ -223,6 +223,8 @@ curl --cacert ~/.local/share/k8s-lab/ca/ca.crt https://sample-app.127.0.0.1.nip.
 # {"service":"sample-app","version":"<sha>"}
 ```
 
+On Windows, add `--ssl-no-revoke` (see the README, "Windows").
+
 ### 6. The loop: a pull request to a running change
 
 ```sh
