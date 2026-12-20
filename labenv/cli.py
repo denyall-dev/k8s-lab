@@ -1,10 +1,9 @@
 """Command line: ./lab <command>."""
 import argparse
-import platform
 import shutil
 from typing import List, Optional
 
-from . import ci, cluster, runner, secrets, vault, verify
+from . import ci, cluster, runner, secrets, trust, vault, verify
 from .config import load
 from .sh import Kube, LabError, die, info, run, step
 
@@ -73,25 +72,22 @@ def status(cfg, kube: Kube, args) -> None:
 
 def trust_ca(cfg, kube: Kube, args) -> None:
     crt = secrets.ensure_ca(cfg)
-    system = platform.system()
-    if system == "Windows":
-        # The current user's Root store: no administrator needed. Windows shows a
-        # security warning naming the CA's thumbprint; answer Yes.
-        step(f"Trusting {crt} for the current Windows user (Windows asks you to confirm)")
-        run(["certutil", "-user", "-addstore", "-f", "Root", str(crt)], capture=False)
-    elif system == "Darwin":
-        step(f"Trusting {crt} system-wide (asks for your password)")
-        run(["sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot",
-             "-k", "/Library/Keychains/System.keychain", str(crt)], capture=False)
-    elif system == "Linux" and shutil.which("update-ca-certificates"):
-        step(f"Trusting {crt} system-wide (asks for your password)")
-        run(["sudo", "cp", str(crt), "/usr/local/share/ca-certificates/k8s-lab.crt"], capture=False)
-        run(["sudo", "update-ca-certificates"], capture=False)
+    info(trust.RISK)
+    if trust.constrained(crt):
+        info(f"This CA can sign only for {cfg.domain} and 127.0.0.0/8 (X.509 name constraints).")
     else:
+        info("WARNING: this CA was created by an earlier release and can sign for ANY name. "
+             "README, \"The local CA\", says how to replace it.")
+    if not trust.trust(crt):
         info(f"Import {crt} into your OS or browser trust store manually.")
         return
     info("done. Firefox keeps its own store: import the file there yourself "
-         "(Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import).")
+         "(Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import). "
+         "`./lab untrust-ca` removes it again.")
+
+
+def untrust_ca(cfg, kube: Kube, args) -> None:
+    trust.untrust(cfg.ca_dir / "ca.crt")
 
 
 def start(cfg, kube: Kube, args) -> None:
@@ -110,8 +106,10 @@ def down(cfg, kube: Kube, args) -> None:
     step(f"Deleting cluster {cfg.cluster_name}")
     run(["k3d", "cluster", "delete", cfg.cluster_name], capture=False)
     if args.purge:
+        # Once the files are gone, nothing can say which trust entry was ours.
+        trust.untrust(cfg.ca_dir / "ca.crt")
         shutil.rmtree(cfg.state_dir, ignore_errors=True)
-        info(f"removed {cfg.state_dir} (secrets and CA); untrust the old CA yourself")
+        info(f"removed {cfg.state_dir} (secrets and CA)")
     else:
         info(f"kept {cfg.state_dir}: the next `./lab up` reuses its secrets and CA")
 
@@ -128,6 +126,7 @@ COMMANDS = {
     "urls": (urls, "print endpoints"),
     "creds": (creds, "print local admin credentials"),
     "trust-ca": (trust_ca, "trust the local root CA on this machine"),
+    "untrust-ca": (untrust_ca, "remove the local root CA from this machine's trust store"),
     "version": (lambda c, k, a: version(c), "this checkout's version and the platform revision it deploys"),
     "apps": (lambda c, k, a: cluster.connect_apps_repo(c, k),
              "(re)create the Argo CD ApplicationSet for [apps] repo_url"),

@@ -4,7 +4,7 @@ import re
 import time
 from typing import Dict, List, Optional
 
-from . import secrets
+from . import secrets, trust
 from .config import Config
 from .sh import Kube, LabError, info, out, require_tools, run, step
 
@@ -136,7 +136,10 @@ def configure_dns(cfg: Config, kube: Kube) -> None:
 
 def create_secrets(cfg: Config, kube: Kube) -> None:
     step("Creating per-developer secrets and the local CA")
-    secrets.ensure_ca(cfg)
+    crt = secrets.ensure_ca(cfg)
+    if not trust.constrained(crt):
+        info("WARNING: the local CA was created by an earlier release and can sign for any name; "
+             "README, \"The local CA\", says how to replace it")
     kube.apply(*secrets.manifests(cfg, secrets.load_or_generate(cfg)))
 
 
