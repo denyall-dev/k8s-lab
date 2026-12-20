@@ -42,9 +42,12 @@ def deploy_key(cfg: Config, app_repos: List[str]) -> None:
                        "Deploy keys > Enabled, or:\n"
                        f"  gh api -X PATCH orgs/{owner} -F deploy_keys_enabled_for_repositories=true")
     with tempfile.TemporaryDirectory() as tmp:
-        key = Path(tmp) / "deploy_key"
-        run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"ci -> {deployment}", "-f", str(key)])
         for app in apps:
+            # One key pair per app: GitHub accepts a public key only once as a deploy key,
+            # and each app's key can then be rotated or revoked on its own.
+            key = Path(tmp) / app.replace("/", "_")
+            run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"CI of {app} -> {deployment}",
+                 "-f", str(key)])
             title = f"CI of {app}"
             # Replace an older key of the same app, so rotation is just running this again.
             for line in out(["gh", "repo", "deploy-key", "list", "-R", deployment]).splitlines():
@@ -96,8 +99,13 @@ def protect(cfg: Config, repos: List[str]) -> None:
         raise LabError("Set [github] org in lab.local.ini first.")
     if not repos:
         raise LabError("Name the repositories, e.g. ./lab protect sample-app deployment")
+    if not cfg.apps_repo_url:
+        # Without it the deployment repository would get the app checks (test, image), which
+        # never run there, and no pull request could be merged into it.
+        raise LabError("Set [apps] repo_url (your deployment repository) in lab.local.ini first: "
+                       "protect requires checks on app repositories and none on that one.")
     require_tools("gh")
-    deployment = _repo_name(cfg.apps_repo_url).lower() if cfg.apps_repo_url else ""
+    deployment = _repo_name(cfg.apps_repo_url).lower()
     for repo in (r if "/" in r else f"{cfg.github_org}/{r}" for r in repos):
         checks = [] if repo.lower() == deployment else ["test", "image"]
         step(f"Protecting main of {repo}" + (f" (required checks: {', '.join(checks)})" if checks else ""))

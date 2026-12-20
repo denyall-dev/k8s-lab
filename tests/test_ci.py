@@ -41,6 +41,28 @@ class DeployKey(unittest.TestCase):
         with self.assertRaises(LabError):
             ci.deploy_key(SimpleNamespace(github_org="", apps_repo_url="x"), ["a"])
 
+    def test_each_app_gets_its_own_key(self):
+        # GitHub refuses a public key that is already a deploy key, so one shared pair
+        # failed at the second app.
+        keys, secrets = [], {}
+
+        def fake_run(args, **kw):
+            if args[0] == "ssh-keygen":
+                key = Path(args[args.index("-f") + 1])
+                key.write_text(f"PRIVATE {key.name}")
+                key.with_suffix(".pub").write_text(f"PUBLIC {key.name}")
+            if args[:4] == ["gh", "repo", "deploy-key", "add"]:
+                keys.append(Path(args[4]).read_text())
+            if args[:3] == ["gh", "secret", "set"]:
+                secrets[args[-1]] = kw["input"]
+            return SimpleNamespace(returncode=0, stdout="")
+
+        cfg = SimpleNamespace(github_org="acme", apps_repo_url="https://github.com/acme/deployment.git")
+        with mock.patch.object(ci, "run", side_effect=fake_run), mock.patch.object(ci, "out", return_value=""),                 mock.patch.object(ci, "require_tools"), mock.patch.object(ci, "info"), mock.patch.object(ci, "step"):
+            ci.deploy_key(cfg, ["sample-app", "billing"])
+        self.assertEqual(len(set(keys)), 2)
+        self.assertNotEqual(secrets["acme/sample-app"], secrets["acme/billing"])
+
 
 
 class Protect(unittest.TestCase):
@@ -64,6 +86,17 @@ class Protect(unittest.TestCase):
         self.assertIn("required_status_checks", types(app))
         self.assertNotIn("required_status_checks", types(dep))
         self.assertEqual(app["bypass_actors"][0]["bypass_mode"], "pull_request")
+
+    def test_refuses_without_the_deployment_repository(self):
+        # It would otherwise give `deployment` the app checks, which never run there.
+        with mock.patch.object(ci, "require_tools"), mock.patch.object(ci, "run") as run, \
+                mock.patch.object(ci, "out", return_value="false") as out, mock.patch.object(ci, "step"), \
+                mock.patch.object(ci, "info"):
+            with self.assertRaises(LabError):
+                ci.protect(SimpleNamespace(github_org="acme", apps_repo_url=""), ["sample-app", "deployment"])
+        run.assert_not_called()
+        out.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
