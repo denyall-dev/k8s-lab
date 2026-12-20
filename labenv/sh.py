@@ -81,14 +81,25 @@ def winget_hint(missing: List[str]) -> str:
     return "\n".join(lines)
 
 
+# No command of the lab should take longer; the slowest, `k3d cluster create` and the
+# Argo CD install, take a few minutes. A hung Docker Desktop or network otherwise
+# leaves `./lab` waiting forever with nothing on screen.
+TIMEOUT = 20 * 60
+
+
 def run(args: List[str], *, input: Optional[str] = None, check: bool = True,
-        capture: bool = True) -> subprocess.CompletedProcess:
+        capture: bool = True, timeout: float = TIMEOUT) -> subprocess.CompletedProcess:
     if WINDOWS and args and args[0] == "openssl":
         args = [which("openssl") or "openssl", *args[1:]]
     # UTF-8, not the Windows code page: kubectl, helm and docker write UTF-8.
-    result = subprocess.run(args, input=input, text=True, encoding="utf-8", errors="replace",
-                            stdout=subprocess.PIPE if capture else None,
-                            stderr=subprocess.PIPE if capture else None)
+    try:
+        result = subprocess.run(args, input=input, text=True, encoding="utf-8", errors="replace",
+                                stdout=subprocess.PIPE if capture else None,
+                                stderr=subprocess.PIPE if capture else None, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise LabError(f"`{' '.join(args[:4])} ...` did not finish in {timeout:.0f} s and was stopped. "
+                       "Is Docker Desktop responding (`docker info`)? Run the same ./lab command "
+                       "again: every step is safe to repeat.") from None
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip() if capture else ""
         raise LabError(f"`{' '.join(args[:4])} ...` failed ({result.returncode})\n{detail}")

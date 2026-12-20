@@ -27,7 +27,8 @@ return hs
 def preflight(cfg: Config) -> None:
     step("Checking prerequisites")
     require_tools("docker", "k3d", "kubectl", "helm", "openssl", *(["gh"] if cfg.repo_auth == "gh" else []))
-    if run(["docker", "info"], check=False).returncode != 0:
+    # Docker Desktop that is starting or stuck answers `docker info` slowly or never.
+    if run(["docker", "info"], check=False, timeout=60).returncode != 0:
         raise LabError("Docker is not running. Start Docker Desktop (or your Docker engine) and retry.")
     mem_gb = int(out(["docker", "info", "--format", "{{.MemTotal}}"])) / 2**30
     if mem_gb < cfg.min_docker_memory_gb:
