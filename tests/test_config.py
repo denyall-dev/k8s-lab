@@ -57,6 +57,25 @@ class Timeout(unittest.TestCase):
             sh.run(["kubectl", "version"])
         self.assertEqual(run.call_args.kwargs["timeout"], sh.TIMEOUT)
 
+    def test_only_docker_tools_blame_docker(self):
+        with mock.patch.object(sh.subprocess, "run", side_effect=subprocess.TimeoutExpired(["gh"], 5)):
+            with self.assertRaises(LabError) as err:
+                sh.run(["gh", "api", "x"], timeout=5)
+        self.assertNotIn("Docker", str(err.exception))
+
+    def test_trust_store_prompts_wait_for_the_person(self):
+        # Windows' certificate dialog and sudo wait for a click or a password, however long.
+        from labenv import trust
+        calls = []
+        with mock.patch.object(trust.platform, "system", return_value="Windows"), \
+                mock.patch.object(trust, "run", side_effect=lambda args, **kw: calls.append(kw)), \
+                mock.patch.object(trust, "step"), mock.patch.object(trust, "info"), \
+                mock.patch.object(trust, "is_trusted", return_value=True), \
+                mock.patch.object(trust, "fingerprint", return_value="AB"):
+            trust.trust(Path("ca.crt"))
+            trust.untrust(Path(__file__))
+        self.assertEqual([kw["timeout"] for kw in calls], [None, None])
+
 
 if __name__ == "__main__":
     unittest.main()
