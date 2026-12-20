@@ -207,6 +207,34 @@ def connect_platform_repo(cfg: Config, kube: Kube) -> None:
     kube.apply(*objects)
 
 
+# Namespaces of the platform and of Kubernetes itself, which no app may deploy into.
+# keycloak and openfga are on branch keycloak-openfga; listing them here costs nothing.
+PLATFORM_NAMESPACES = ["argocd", "cert-manager", "cnpg-system", "default", "external-secrets",
+                       "keycloak", "kube-node-lease", "kube-public", "kube-system", "openfga",
+                       "postgres", "vault"]
+
+
+def apps_project(cfg: Config) -> dict:
+    """What an app from the deployment repository may do: only that repository, only its own
+    namespace's resources, never a cluster-scoped one, never a platform namespace.
+
+    Argo CD's `default` project allows every repository, namespace and kind: a change merged
+    into the deployment repository could create a ClusterRoleBinding or replace Vault."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "AppProject",
+        "metadata": {"name": "apps", "namespace": "argocd"},
+        "spec": {
+            "description": "Apps from [apps] repo_url: their own namespaces only.",
+            "sourceRepos": [cfg.apps_repo_url],
+            "destinations": [{"server": "https://kubernetes.default.svc", "namespace": f"!{ns}"}
+                             for ns in PLATFORM_NAMESPACES]
+                            + [{"server": "https://kubernetes.default.svc", "namespace": "*"}],
+            # CreateNamespace=true needs Namespace; nothing else cluster-scoped.
+            "clusterResourceWhitelist": [{"group": "", "kind": "Namespace"}],
+        },
+    }
+
+
 def connect_apps_repo(cfg: Config, kube: Kube) -> None:
     """One Argo CD Application per directory under [apps] path, if a deployment repository is set."""
     if not cfg.apps_repo_url:
@@ -226,6 +254,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
         kube.kubectl("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
     else:
         raise LabError(f"[apps] auth must be none or gh, not {cfg.apps_auth!r}")
+    objects.append(apps_project(cfg))
     objects.append({
         "apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet",
         "metadata": {"name": "apps", "namespace": "argocd"},
@@ -240,7 +269,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
             "template": {
                 "metadata": {"name": "app-{{.path.basename}}"},
                 "spec": {
-                    "project": "default",
+                    "project": "apps",
                     "source": {"repoURL": cfg.apps_repo_url, "targetRevision": cfg.apps_revision,
                                "path": "{{.path.path}}"},
                     "destination": {"server": "https://kubernetes.default.svc",
