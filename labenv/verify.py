@@ -112,5 +112,5 @@ def verify(cfg: Config, kube: Kube) -> None:
     if not all(ok for _, ok in checks):
         raise LabError(f"verification failed\n  host: {host}\n  pod:  {pod}")
     if not all(secret_checks.values()):
-        raise LabError("Vault/ESO verification failed: `kubectl describe clustersecretstore vault`, "
+        raise LabError(f"Vault/ESO verification failed: `kubectl --context {cfg.context} describe clustersecretstore vault`, "
                        "and `./lab up` unseals and re-bootstraps Vault")
