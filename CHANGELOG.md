@@ -5,6 +5,26 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.4.0](https://github.com/denyall-dev/k8s-lab/compare/v0.3.1...v0.4.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* an app reads only its own namespace's Vault secrets ([#22](https://github.com/denyall-dev/k8s-lab/issues/22)) ([8597898](https://github.com/denyall-dev/k8s-lab/commit/859789853a0f2f73562af51e03fe8c8c9d590dd0))
+* apps from the deployment repository get their own Argo CD project ([#21](https://github.com/denyall-dev/k8s-lab/issues/21)) ([07c0678](https://github.com/denyall-dev/k8s-lab/commit/07c06781696faf12a91ce9e4d91e7cfabd73b5bd))
+* ports 80 and 443 listen on 127.0.0.1 unless [lab] listen says otherwise ([#20](https://github.com/denyall-dev/k8s-lab/issues/20)) ([452f331](https://github.com/denyall-dev/k8s-lab/commit/452f3316f65cc5a52e804f3c5e6d787a8e9af9f4))
+* the CI/CD setup works in the order docs/cicd.md gives it ([#17](https://github.com/denyall-dev/k8s-lab/issues/17)) ([0b75be9](https://github.com/denyall-dev/k8s-lab/commit/0b75be99018a5ab65b06ed5fad36215be436e971))
+
+
+### Documentation
+
+* every kubectl in the exercises names the lab's context ([#19](https://github.com/denyall-dev/k8s-lab/issues/19)) ([fa43b41](https://github.com/denyall-dev/k8s-lab/commit/fa43b4197b97a24dbd96e45bf9d64ab75a607696))
+
+
+### Chores
+
+* release 0.4.0 ([#23](https://github.com/denyall-dev/k8s-lab/issues/23)) ([93ab259](https://github.com/denyall-dev/k8s-lab/commit/93ab259dd2f00dd8cfac45cae55cb7b15a545193))
+
 ## [0.3.1](https://github.com/denyall-dev/k8s-lab/compare/v0.3.0...v0.3.1) (2026-12-19)
 
 
