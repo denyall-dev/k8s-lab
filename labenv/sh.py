@@ -83,12 +83,14 @@ def winget_hint(missing: List[str]) -> str:
 
 # No command of the lab should take longer; the slowest, `k3d cluster create` and the
 # Argo CD install, take a few minutes. A hung Docker Desktop or network otherwise
-# leaves `./lab` waiting forever with nothing on screen.
+# leaves `./lab` waiting forever with nothing on screen. A command that waits for a
+# person (a sudo password, Windows' certificate dialog) passes timeout=None.
 TIMEOUT = 20 * 60
+DOCKER_TOOLS = ("docker", "k3d", "kubectl", "helm")
 
 
 def run(args: List[str], *, input: Optional[str] = None, check: bool = True,
-        capture: bool = True, timeout: float = TIMEOUT) -> subprocess.CompletedProcess:
+        capture: bool = True, timeout: Optional[float] = TIMEOUT) -> subprocess.CompletedProcess:
     if WINDOWS and args and args[0] == "openssl":
         args = [which("openssl") or "openssl", *args[1:]]
     # UTF-8, not the Windows code page: kubectl, helm and docker write UTF-8.
@@ -97,9 +99,10 @@ def run(args: List[str], *, input: Optional[str] = None, check: bool = True,
                                 stdout=subprocess.PIPE if capture else None,
                                 stderr=subprocess.PIPE if capture else None, timeout=timeout)
     except subprocess.TimeoutExpired:
+        hint = ("Is Docker Desktop responding (`docker info`)? " if args[0] in DOCKER_TOOLS
+                else "Is the network up? ")
         raise LabError(f"`{' '.join(args[:4])} ...` did not finish in {timeout:.0f} s and was stopped. "
-                       "Is Docker Desktop responding (`docker info`)? Run the same ./lab command "
-                       "again: every step is safe to repeat.") from None
+                       f"{hint}Run the same ./lab command again: every step is safe to repeat.") from None
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip() if capture else ""
         raise LabError(f"`{' '.join(args[:4])} ...` failed ({result.returncode})\n{detail}")
