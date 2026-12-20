@@ -177,6 +177,37 @@ Endpoints, with the default domain:
 The same URLs work from inside the cluster: CoreDNS rewrites `*.<domain>` to the
 ingress, so a pod reaches a service at the URL a browser uses, with the same certificate.
 
+### Secrets for your app
+
+An app in namespace `<ns>` reads Vault's `secret/apps/<ns>/*` and nothing else.
+Write a value (Vault UI, or `vault kv put -mount=secret apps/sample-app/db password=...`
+with the root token from `./lab creds`), then put these next to the app's manifests:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-reader          # the name the store logs in as; no pod needs to use it
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db
+spec:
+  secretStoreRef: { kind: ClusterSecretStore, name: vault-apps }
+  target: { name: db }
+  data:
+    - secretKey: password
+      remoteRef: { key: apps/sample-app/db, property: password }
+```
+
+ESO logs in to Vault as `vault-reader` of the ExternalSecret's own namespace, and
+Vault's policy `apps-read` is templated on that namespace, so an ExternalSecret in
+`billing` that asks for `apps/sample-app/db` gets *permission denied*. `./lab verify`
+checks both sides. The store `vault` is the platform's own (`secret/lab/*`, namespace
+`default` only).
+
 ### Keycloak and OpenFGA
 
 Branch `keycloak-openfga` is `main` plus Keycloak (operator and server, realm `lab`)
@@ -284,8 +315,8 @@ Sync order:
 4. Creates per-machine secrets and the root CA, generated once into `~/.local/share/k8s-lab` and reused: the CA cert-manager signs with, and a CA-only copy of it for pods.
 5. Installs Argo CD with Helm and creates the `root` Application pointing at `platform/` in the configured repository.
 6. Waits until every Application is Synced and Healthy.
-7. Initializes Vault on the first run (unseal key and root token go to `~/.local/share/k8s-lab/vault-init.json`, mode 0600), unseals it on every run, and with the root token creates the KV v2 mount `secret/`, Kubernetes auth, and the `external-secrets` role and policy the `ClusterSecretStore` logs in with. Every Vault step is idempotent.
-8. Runs `verify`: the host and a pod reach `https://vault.<domain>` with the lab CA and see the same certificate, Vault unsealed, the store Ready, and one `ExternalSecret` synced from Vault.
+7. Initializes Vault on the first run (unseal key and root token go to `~/.local/share/k8s-lab/vault-init.json`, mode 0600), unseals it on every run, and with the root token creates the KV v2 mount `secret/`, Kubernetes auth, the `external-secrets` role and policy the platform's `ClusterSecretStore` `vault` logs in with (`secret/lab/*`), and the `apps` role and namespace-templated policy of `vault-apps` (`secret/apps/<namespace>/*`). Every Vault step is idempotent.
+8. Runs `verify`: the host and a pod reach `https://vault.<domain>` with the lab CA and see the same certificate, Vault unsealed, the store Ready, one `ExternalSecret` synced from Vault, and two throwaway namespaces: one reads its own app secret, the other is refused it.
 
 Data lives in the cluster's volumes: it survives `stop`/`start` and reboots, and is deleted by `down`.
 

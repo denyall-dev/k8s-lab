@@ -10,7 +10,7 @@ import json
 import socket
 import ssl
 import urllib.request
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 from . import secrets, vault
 from .config import Config
@@ -83,13 +83,50 @@ def vault_via_eso(cfg: Config, kube: Kube) -> Dict[str, bool]:
     finally:
         kube.kubectl("-n", "default", "delete", f"externalsecret/{name}", "--ignore-not-found", check=False)
     value = base64.b64decode(synced.get("data", {}).get("value", "")).decode() if synced else None
+    own, other = apps_isolation(cfg, kube)
     return {
         "Vault is initialized and unsealed": status["initialized"] and not status["sealed"],
         "Vault accepts the root token in state_dir (we initialized it)": vault.owns(cfg),
         f"ClusterSecretStore {vault.STORE} is Ready": store.returncode == 0,
         "an ExternalSecret syncs the value written to Vault":
             value == secrets.load_or_generate(cfg)["vault_verify"],
+        f"an app namespace reads its own secret through {vault.APPS_STORE}":
+            own == secrets.load_or_generate(cfg)["vault_verify"],
+        "another app namespace is refused it": other,
     }
+
+
+def apps_isolation(cfg: Config, kube: Kube) -> Tuple[Optional[str], bool]:
+    """Two throwaway namespaces ask store vault-apps for apps/<first>/verify: the first gets
+    the value, the second must not (Vault's templated policy, not a naming convention)."""
+    a, b = vault.VERIFY_APP_NAMESPACE, vault.VERIFY_OTHER_NAMESPACE
+    name = "lab-verify"
+    objects = []
+    for ns in (a, b):
+        objects += [
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns}},
+            {"apiVersion": "v1", "kind": "ServiceAccount", "automountServiceAccountToken": False,
+             "metadata": {"name": vault.APPS_SERVICE_ACCOUNT, "namespace": ns}},
+            {"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+             "metadata": {"name": name, "namespace": ns},
+             "spec": {"refreshInterval": "1h",
+                      "secretStoreRef": {"kind": "ClusterSecretStore", "name": vault.APPS_STORE},
+                      "target": {"name": name, "creationPolicy": "Owner"},
+                      "data": [{"secretKey": "value",
+                                "remoteRef": {"key": vault.VERIFY_APP_PATH, "property": "value"}}]}},
+        ]
+    kube.apply(*objects)
+    try:
+        kube.kubectl("-n", a, "wait", f"externalsecret/{name}", "--for=condition=Ready",
+                     "--timeout=120s", check=False)
+        refused = kube.kubectl("-n", b, "wait", f"externalsecret/{name}", "--for=condition=Ready=False",
+                               "--timeout=120s", check=False).returncode == 0
+        synced = kube.get_json("secret", "-n", a, name)
+        leaked = kube.get_json("secret", "-n", b, name)
+    finally:
+        kube.kubectl("delete", "namespace", a, b, "--ignore-not-found", "--wait=false", check=False)
+    own = base64.b64decode(synced.get("data", {}).get("value", "")).decode() if synced else None
+    return own, refused and not leaked
 
 
 def verify(cfg: Config, kube: Kube) -> None:

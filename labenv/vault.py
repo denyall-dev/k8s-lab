@@ -27,14 +27,27 @@ KV_MOUNT = "secret"
 AUTH_MOUNT = "kubernetes"
 ROLE = "external-secrets"
 POLICY = "external-secrets-read"
+# The platform's store reads only the platform's own secrets.
 POLICY_HCL = """\
-path "secret/data/*" {
+path "secret/data/lab/*" {
   capabilities = ["read"]
 }
-path "secret/metadata/*" {
+path "secret/metadata/lab/*" {
   capabilities = ["read", "list"]
 }
 """
+# Apps: ESO logs in as ServiceAccount vault-reader of the ExternalSecret's namespace,
+# and the templated policy allows only secret/apps/<that namespace>/*.
+APPS_ROLE = "apps"
+APPS_POLICY = "apps-read"
+APPS_SERVICE_ACCOUNT = "vault-reader"
+APPS_PREFIX = "apps"
+
+
+def apps_policy_hcl(accessor: str) -> str:
+    ns = "{{identity.entity.aliases.%s.metadata.service_account_namespace}}" % accessor
+    return (f'path "{KV_MOUNT}/data/{APPS_PREFIX}/{ns}/*" {{\n  capabilities = ["read"]\n}}\n'
+            f'path "{KV_MOUNT}/metadata/{APPS_PREFIX}/{ns}/*" {{\n  capabilities = ["read", "list"]\n}}\n')
 STORE = "vault"
 ESO_SERVICE_ACCOUNT = "eso-vault-auth"
 ESO_NAMESPACE = "external-secrets"
@@ -42,6 +55,12 @@ AUDIENCE = "vault"
 
 # What `./lab verify` syncs through ESO to prove the whole path works.
 VERIFY_PATH = "lab/verify"
+# ... and that an app namespace reads its own secrets through store vault-apps, and
+# another namespace cannot read them.
+VERIFY_APP_NAMESPACE = "lab-verify-a"
+VERIFY_OTHER_NAMESPACE = "lab-verify-b"
+VERIFY_APP_PATH = f"{APPS_PREFIX}/{VERIFY_APP_NAMESPACE}/verify"
+APPS_STORE = "vault-apps"
 
 
 
@@ -173,6 +192,16 @@ def configure(cfg: Config, token: str) -> None:
     _ok(cfg, "POST", f"auth/{AUTH_MOUNT}/config", token,
         {"kubernetes_host": "https://kubernetes.default.svc"})
     _ok(cfg, "PUT", f"sys/policies/acl/{POLICY}", token, {"policy": POLICY_HCL})
+    accessor = _ok(cfg, "GET", "sys/auth", token)["data"][f"{AUTH_MOUNT}/"]["accessor"]
+    _ok(cfg, "PUT", f"sys/policies/acl/{APPS_POLICY}", token, {"policy": apps_policy_hcl(accessor)})
+    _ok(cfg, "POST", f"auth/{AUTH_MOUNT}/role/{APPS_ROLE}", token, {
+        "bound_service_account_names": [APPS_SERVICE_ACCOUNT],
+        "bound_service_account_namespaces": ["*"],
+        "audience": AUDIENCE,
+        "token_policies": [APPS_POLICY],
+        "token_ttl": "1h",
+        "token_max_ttl": "4h",
+    })
     _ok(cfg, "POST", f"auth/{AUTH_MOUNT}/role/{ROLE}", token, {
         "bound_service_account_names": [ESO_SERVICE_ACCOUNT],
         "bound_service_account_namespaces": [ESO_NAMESPACE],
@@ -183,7 +212,10 @@ def configure(cfg: Config, token: str) -> None:
     })
     value = secrets.load_or_generate(cfg)["vault_verify"]
     _ok(cfg, "POST", f"{KV_MOUNT}/data/{VERIFY_PATH}", token, {"data": {"value": value}})
+    _ok(cfg, "POST", f"{KV_MOUNT}/data/{VERIFY_APP_PATH}", token, {"data": {"value": value}})
     info(f"policy {POLICY}, role {ROLE} (ServiceAccount {ESO_NAMESPACE}/{ESO_SERVICE_ACCOUNT})")
+    info(f"policy {APPS_POLICY}, role {APPS_ROLE}: ServiceAccount {APPS_SERVICE_ACCOUNT} of a namespace "
+         f"reads {KV_MOUNT}/{APPS_PREFIX}/<namespace>/*")
 
 
 def bootstrap(cfg: Config, kube: Kube) -> None:

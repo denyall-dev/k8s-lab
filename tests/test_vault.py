@@ -20,7 +20,7 @@ class FakeVault:
         if method == "GET" and path == "sys/mounts":
             return 200, {"data": dict(self.mounts)}
         if method == "GET" and path == "sys/auth":
-            return 200, {"data": {"kubernetes/": {}}}
+            return 200, {"data": {"kubernetes/": {"accessor": "auth_kubernetes_abc"}}}
         if path == "auth/kubernetes/config" or path.startswith("secret/data/"):
             self.writes.append((method, path))
             return 204, None
@@ -59,9 +59,23 @@ class Configure(unittest.TestCase):
 
     def test_creates_only_what_eso_needs(self):
         vault.configure(SimpleNamespace(), "root")
-        self.assertEqual(set(self.fake.policies), {vault.POLICY})
-        self.assertEqual(set(self.fake.roles), {vault.ROLE})
+        self.assertEqual(set(self.fake.policies), {vault.POLICY, vault.APPS_POLICY})
+        self.assertEqual(set(self.fake.roles), {vault.ROLE, vault.APPS_ROLE})
         self.assertEqual(self.fake.roles[vault.ROLE]["bound_service_account_names"], [vault.ESO_SERVICE_ACCOUNT])
+
+    def test_platform_store_reads_only_lab_secrets(self):
+        vault.configure(SimpleNamespace(), "root")
+        self.assertIn('"secret/data/lab/*"', self.fake.policies[vault.POLICY])
+        self.assertNotIn('"secret/data/*"', self.fake.policies[vault.POLICY])
+
+    def test_an_app_reads_only_its_own_namespace(self):
+        vault.configure(SimpleNamespace(), "root")
+        policy = self.fake.policies[vault.APPS_POLICY]
+        self.assertIn('"secret/data/apps/{{identity.entity.aliases.auth_kubernetes_abc.'
+                      'metadata.service_account_namespace}}/*"', policy)
+        role = self.fake.roles[vault.APPS_ROLE]
+        self.assertEqual(role["bound_service_account_names"], [vault.APPS_SERVICE_ACCOUNT])
+        self.assertEqual(role["token_policies"], [vault.APPS_POLICY])
 
 
 if __name__ == "__main__":
