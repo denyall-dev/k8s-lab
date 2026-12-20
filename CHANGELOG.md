@@ -5,6 +5,13 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.5.1](https://github.com/denyall-dev/k8s-lab/compare/v0.5.0...v0.5.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* a certificate dialog or sudo prompt may wait as long as it takes ([#31](https://github.com/denyall-dev/k8s-lab/issues/31)) ([932d890](https://github.com/denyall-dev/k8s-lab/commit/932d890362c63ee2843595502c53e5644b274473))
+
 ## [0.5.0](https://github.com/denyall-dev/k8s-lab/compare/v0.4.0...v0.5.0) (2026-12-20)
 
 
