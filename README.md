@@ -145,6 +145,10 @@ Install everything with winget, in PowerShell:
 - `./lab trust-ca` adds the CA to the current user's Root store (`certutil -user`, no
   administrator); Windows shows a security warning to confirm. Edge and Chrome use that
   store; Firefox needs the file imported by hand.
+- `curl` on Windows (Windows' own `curl.exe`, and the one in Git Bash) uses Schannel,
+  which also asks whether a certificate was revoked. The lab CA publishes no revocation
+  list, so `curl --cacert ...` fails with "the revocation status is unknown". Add
+  `--ssl-no-revoke`.
 - State (secrets, CA, Vault's unseal key) is in `%UserProfile%\.local\share\k8s-lab`.
   Mode `0600` means nothing on Windows; the file is private because the user profile is.
 
@@ -153,6 +157,7 @@ Install everything with winget, in PowerShell:
 ```sh
 ./lab up          # create everything, wait for it, verify it (~10 min the first time)
 ./lab trust-ca    # once per machine: trust the local root CA so browsers accept the certificates
+./lab untrust-ca  # remove it from this machine's trust store again
 ./lab creds       # Keycloak, Argo CD and Vault credentials
 ./lab status      # Argo CD sync/health per component, and whether Vault is sealed
 ./lab version     # this checkout's release, and the platform revision it deploys
@@ -182,6 +187,27 @@ Endpoints, with the default domain:
 
 The same URLs work from inside the cluster: CoreDNS rewrites `*.<domain>` to the
 ingress, so a service validating Keycloak tokens uses the issuer URL a browser sees.
+
+### The local CA
+
+`./lab up` creates a root CA in `~/.local/share/k8s-lab/ca` and gives its key to
+cert-manager (Secret `cert-manager/local-ca`), which signs the lab's certificates.
+`./lab trust-ca` makes this machine trust it. Then anything signed with that key is
+accepted here, so whoever can read the key (your state directory, or Secrets in
+namespace `cert-manager`) could sign certificates your browser accepts.
+
+A CA created by `./lab` carries X.509 name constraints: it can sign only for
+`[lab] domain` and 127.0.0.0/8. A browser or tool rejects anything else it
+signs, whoever holds the key. The domain is fixed when the CA is created.
+
+- Remove the trust: `./lab untrust-ca` (Firefox: remove it there by hand).
+  `./lab down --purge` does this before deleting the files.
+- A CA created by an earlier release has no constraints (`./lab up` warns), and
+  neither does one made for another domain. To replace it: `./lab untrust-ca`,
+  `./lab down`, delete `~/.local/share/k8s-lab/ca`, `./lab up`, `./lab trust-ca`.
+  `down` deletes the cluster, including Vault's data.
+- Not trusting it at all also works: pass the file to tools (`curl --cacert`), or
+  import it into a separate browser profile.
 
 ### Secrets for your app
 
@@ -228,7 +254,7 @@ this repository, push your branch, and point the lab at it:
 [platform]
 repo_url = https://github.com/<you>/k8s-lab.git
 revision = my-branch
-# auth = gh   # if the fork is private: Argo CD reads it with your `gh auth token`
+# auth = deploy-key   # if the fork is private: Argo CD reads it with a read-only deploy key
 ```
 
 ### Multi-node

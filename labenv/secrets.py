@@ -42,7 +42,10 @@ def ensure_ca(cfg: Config) -> Path:
          "-keyout", str(key), "-out", str(crt),
          "-subj", f"/O=k8s-lab/CN=k8s-lab local CA ({socket.gethostname()})",
          "-addext", "basicConstraints=critical,CA:TRUE",
-         "-addext", "keyUsage=critical,keyCertSign,cRLSign"])
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+         # It can sign only for the lab's names: a leaked key cannot impersonate other sites
+         # to a machine that trusts it. A new [lab] domain needs a new CA (README, "The local CA").
+         "-addext", f"nameConstraints=critical,permitted;DNS:{cfg.domain},permitted;IP:127.0.0.0/255.0.0.0"])
     os.chmod(key, 0o600)
     info(f"created root CA {crt} (run `./lab trust-ca` once to trust it)")
     return crt

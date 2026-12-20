@@ -5,7 +5,7 @@ import re
 import time
 from typing import Dict, List, Optional
 
-from . import secrets
+from . import repo_access, secrets, trust
 from .config import Config
 from .sh import Kube, LabError, info, out, require_tools, run, step
 
@@ -27,15 +27,18 @@ return hs
 
 def preflight(cfg: Config) -> None:
     step("Checking prerequisites")
-    require_tools("docker", "k3d", "kubectl", "helm", "openssl", *(["gh"] if cfg.repo_auth == "gh" else []))
-    if run(["docker", "info"], check=False).returncode != 0:
+    github = cfg.repo_auth != "none" or (cfg.apps_repo_url and cfg.apps_auth != "none")
+    require_tools("docker", "k3d", "kubectl", "helm", "openssl", *(["gh"] if github else []))
+    # Docker Desktop that is starting or stuck answers `docker info` slowly or never.
+    if run(["docker", "info"], check=False, timeout=60).returncode != 0:
         raise LabError("Docker is not running. Start Docker Desktop (or your Docker engine) and retry.")
     mem_gb = int(out(["docker", "info", "--format", "{{.MemTotal}}"])) / 2**30
     if mem_gb < cfg.min_docker_memory_gb:
         raise LabError(f"Docker has {mem_gb:.1f} GB of memory; the lab needs {cfg.min_docker_memory_gb} GB. "
                        "Raise it in Docker Desktop > Settings > Resources.")
-    if cfg.repo_auth == "gh" and run(["gh", "auth", "status"], check=False).returncode != 0:
-        raise LabError("[platform] auth = gh, but the GitHub CLI is not logged in: run `gh auth login`.")
+    if github and run(["gh", "auth", "status"], check=False).returncode != 0:
+        raise LabError("A private repository ([platform] or [apps] auth) needs the GitHub CLI logged in: "
+                       "run `gh auth login`.")
     info(f"docker {mem_gb:.1f} GB, tools present")
 
 
@@ -136,7 +139,10 @@ def configure_dns(cfg: Config, kube: Kube) -> None:
 
 def create_secrets(cfg: Config, kube: Kube) -> None:
     step("Creating per-developer secrets and the local CA")
-    secrets.ensure_ca(cfg)
+    crt = secrets.ensure_ca(cfg)
+    if not trust.constrained(crt):
+        info("WARNING: the local CA was created by an earlier release and can sign for any name; "
+             "README, \"The local CA\", says how to replace it")
     values = secrets.load_or_generate(cfg)
     current = kube.get_json("secret", "-n", "keycloak", "keycloak-bootstrap-admin")
     current = base64.b64decode(current["data"]["password"]).decode() if current else None
@@ -179,19 +185,10 @@ def install_argocd(cfg: Config, kube: Kube) -> None:
 
 
 def connect_platform_repo(cfg: Config, kube: Kube) -> None:
-    """Create the root Application; with [platform] auth = gh, give Argo CD read access first."""
+    """Create the root Application, after the read access [platform] auth asks for."""
     step(f"Pointing Argo CD at {cfg.repo_url}@{cfg.revision} ({cfg.repo_path})")
-    objects = []
-    if cfg.repo_auth == "gh":
-        objects.append({
-            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-            "metadata": {"name": "platform-repo", "namespace": "argocd",
-                         "labels": {"argocd.argoproj.io/secret-type": "repository"}},
-            "stringData": {"url": cfg.repo_url, "username": "x-access-token",
-                           "password": out(["gh", "auth", "token"])},
-        })
-    elif cfg.repo_auth != "none":
-        raise LabError(f"[platform] auth must be none or gh, not {cfg.repo_auth!r}")
+    objects = repo_access.repository_secret(cfg, kube, "platform-repo", cfg.repo_url, cfg.repo_auth, "platform")
+    repo_url = repo_access.argo_url(cfg.repo_url, cfg.repo_auth)
     objects.append({
         "apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
         "metadata": {"name": "root", "namespace": "argocd"},
@@ -199,11 +196,11 @@ def connect_platform_repo(cfg: Config, kube: Kube) -> None:
             "project": "default",
             "destination": {"server": "https://kubernetes.default.svc", "namespace": "argocd"},
             "source": {
-                "repoURL": cfg.repo_url,
+                "repoURL": repo_url,
                 "targetRevision": cfg.revision,
                 "path": f"{cfg.repo_path}/root",
                 "helm": {"valuesObject": {
-                    "repoURL": cfg.repo_url,
+                    "repoURL": repo_url,
                     "targetRevision": cfg.revision,
                     "path": cfg.repo_path,
                     "domain": cfg.domain,
@@ -222,7 +219,7 @@ PLATFORM_NAMESPACES = ["argocd", "cert-manager", "cnpg-system", "default", "exte
                        "postgres", "vault"]
 
 
-def apps_project(cfg: Config) -> dict:
+def apps_project(cfg: Config, repo_url: str = "") -> dict:
     """What an app from the deployment repository may do: only that repository, only its own
     namespace's resources, never a cluster-scoped one, never a platform namespace.
 
@@ -233,7 +230,7 @@ def apps_project(cfg: Config) -> dict:
         "metadata": {"name": "apps", "namespace": "argocd"},
         "spec": {
             "description": "Apps from [apps] repo_url: their own namespaces only.",
-            "sourceRepos": [cfg.apps_repo_url],
+            "sourceRepos": [repo_url or cfg.apps_repo_url],
             "destinations": [{"server": "https://kubernetes.default.svc", "namespace": f"!{ns}"}
                              for ns in PLATFORM_NAMESPACES]
                             + [{"server": "https://kubernetes.default.svc", "namespace": "*"}],
@@ -246,23 +243,12 @@ def apps_project(cfg: Config) -> dict:
 def connect_apps_repo(cfg: Config, kube: Kube) -> None:
     """One Argo CD Application per directory under [apps] path, if a deployment repository is set."""
     if not cfg.apps_repo_url:
+        disconnect_apps_repo(kube)
         return
     step(f"Pointing Argo CD at your apps: {cfg.apps_repo_url}@{cfg.apps_revision} ({cfg.apps_path}/*)")
-    objects = []
-    if cfg.apps_auth == "gh":
-        objects.append({
-            "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-            "metadata": {"name": "apps-repo", "namespace": "argocd",
-                         "labels": {"argocd.argoproj.io/secret-type": "repository"}},
-            "stringData": {"url": cfg.apps_repo_url, "username": "x-access-token",
-                           "password": out(["gh", "auth", "token"])},
-        })
-    elif cfg.apps_auth == "none":
-        # A repository made public again: drop the token a private one needed.
-        kube.kubectl("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
-    else:
-        raise LabError(f"[apps] auth must be none or gh, not {cfg.apps_auth!r}")
-    objects.append(apps_project(cfg))
+    objects = repo_access.repository_secret(cfg, kube, "apps-repo", cfg.apps_repo_url, cfg.apps_auth, "apps")
+    repo_url = repo_access.argo_url(cfg.apps_repo_url, cfg.apps_auth)
+    objects.append(apps_project(cfg, repo_url))
     objects.append({
         "apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet",
         "metadata": {"name": "apps", "namespace": "argocd"},
@@ -270,7 +256,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
             "goTemplate": True,
             "goTemplateOptions": ["missingkey=error"],
             "generators": [{"git": {
-                "repoURL": cfg.apps_repo_url,
+                "repoURL": repo_url,
                 "revision": cfg.apps_revision,
                 "directories": [{"path": f"{cfg.apps_path}/*"}],
             }}],
@@ -278,7 +264,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
                 "metadata": {"name": "app-{{.path.basename}}"},
                 "spec": {
                     "project": "apps",
-                    "source": {"repoURL": cfg.apps_repo_url, "targetRevision": cfg.apps_revision,
+                    "source": {"repoURL": repo_url, "targetRevision": cfg.apps_revision,
                                "path": "{{.path.path}}"},
                     "destination": {"server": "https://kubernetes.default.svc",
                                     "namespace": "{{.path.basename}}"},
@@ -289,6 +275,21 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
         },
     })
     kube.apply(*objects)
+
+
+def disconnect_apps_repo(kube: Kube) -> None:
+    """[apps] repo_url emptied: remove what connect_apps_repo made, if anything.
+
+    Deleting the ApplicationSet deletes its Applications; their workloads stay
+    (the Applications carry no finalizer), in namespaces you can delete yourself."""
+    if not kube.get_json("applicationset", "-n", "argocd", "apps"):
+        return
+    step("[apps] repo_url is empty: disconnecting Argo CD from your deployment repository")
+    kube.kubectl("-n", "argocd", "delete", "applicationset", "apps", "--ignore-not-found")
+    kube.kubectl("-n", "argocd", "delete", "appproject", "apps", "--ignore-not-found")
+    kube.kubectl("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
+    info("removed ApplicationSet apps, AppProject apps and any repository credential; "
+         "the apps' namespaces and workloads are left as they were")
 
 
 REFRESH = "argocd.argoproj.io/refresh"

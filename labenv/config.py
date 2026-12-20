@@ -1,9 +1,12 @@
 """Configuration: lab.ini, then lab.local.ini, then LAB_<SECTION>_<KEY> env vars."""
 import configparser
+import ipaddress
 import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from .sh import LabError
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -62,8 +65,32 @@ class Config:
 
 
 def load() -> Config:
+    """lab.ini, lab.local.ini and LAB_* variables; any mistake in them is a LabError naming it."""
+    try:
+        return _load()
+    except configparser.Error as err:
+        raise LabError(f"lab.ini / lab.local.ini: {err}".replace("\n", " ")) from None
+
+
+def _load() -> Config:
     parser = configparser.ConfigParser()
     parser.read([ROOT / "lab.ini", ROOT / "lab.local.ini"])
+
+    def number(section: str, key: str, minimum: int = 0) -> int:
+        value = get(section, key).strip()
+        if not value.isdigit() or int(value) < minimum:
+            raise LabError(f"[{section}] {key} must be a whole number of at least {minimum}, not {value!r} "
+                           f"(lab.local.ini, or LAB_{section.upper()}_{key.upper()})")
+        return int(value)
+
+    def address(section: str, key: str) -> str:
+        value = get(section, key).strip()
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            raise LabError(f"[{section}] {key} must be an IP address such as 127.0.0.1 or 0.0.0.0, "
+                           f"not {value!r}") from None
+        return value
 
     def get(section: str, key: str) -> str:
         env = os.environ.get(f"LAB_{section}_{key}".upper())
@@ -77,9 +104,9 @@ def load() -> Config:
         repo_path=get("platform", "path"),
         repo_auth=get("platform", "auth").strip().lower(),
         state_dir=Path(os.path.expanduser(get("lab", "state_dir"))),
-        agents=int(get("lab", "agents")),
-        listen=get("lab", "listen").strip(),
-        min_docker_memory_gb=int(get("lab", "min_docker_memory_gb")),
+        agents=number("lab", "agents"),
+        listen=address("lab", "listen"),
+        min_docker_memory_gb=number("lab", "min_docker_memory_gb"),
         keycloak_admin_user=get("keycloak", "admin_user"),
         keycloak_admin_password=get("keycloak", "admin_password").strip(),
         k3s_image=get("versions", "k3s_image"),
@@ -90,7 +117,7 @@ def load() -> Config:
         apps_auth=get("apps", "auth").strip().lower(),
         runner_image=get("runner", "image"),
         runner_labels=get("runner", "labels"),
-        runner_count=int(get("runner", "count")),
+        runner_count=number("runner", "count", 1),
         argocd_chart=get("versions", "argocd_chart"),
         argocd_redis_tag=get("versions", "argocd_redis_tag"),
     )
