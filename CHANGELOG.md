@@ -5,6 +5,26 @@ Every release of k8s-lab, newest first. Since 0.1.0 this file is written by
 messages; the component versions of each release are on its
 [GitHub release](https://github.com/denyall-dev/k8s-lab/releases).
 
+## [0.5.0](https://github.com/denyall-dev/k8s-lab/compare/v0.4.0...v0.5.0) (2026-12-20)
+
+
+### Features
+
+* auth = deploy-key reads a private repository with a read-only key ([#30](https://github.com/denyall-dev/k8s-lab/issues/30)) ([3de7392](https://github.com/denyall-dev/k8s-lab/commit/3de7392fa9bebfd7148b33a7d0bdbfe19a884cac))
+* the lab CA signs only for the lab's names, and ./lab untrust-ca removes it ([#29](https://github.com/denyall-dev/k8s-lab/issues/29)) ([f6e7fa4](https://github.com/denyall-dev/k8s-lab/commit/f6e7fa44141e88fa4388a98d137567a966c2007a))
+
+
+### Bug Fixes
+
+* a mistake in lab.ini is an error message, and no command hangs forever ([#24](https://github.com/denyall-dev/k8s-lab/issues/24)) ([935e711](https://github.com/denyall-dev/k8s-lab/commit/935e7118e04a7c56507c8a060e02308277747685))
+* a Vault that does not answer is not called foreign ([#27](https://github.com/denyall-dev/k8s-lab/issues/27)) ([7d71ae2](https://github.com/denyall-dev/k8s-lab/commit/7d71ae2328ce0e75c6ad30c0ef94b77a55759f86))
+* runners restart only after the runner group is checked again ([#25](https://github.com/denyall-dev/k8s-lab/issues/25)) ([50c1502](https://github.com/denyall-dev/k8s-lab/commit/50c1502b24b4ad943aade69355e59dcaec0e07bf))
+
+
+### Documentation
+
+* the release table lists every image the lab runs, and curl on Windows needs --ssl-no-revoke ([#28](https://github.com/denyall-dev/k8s-lab/issues/28)) ([05283d8](https://github.com/denyall-dev/k8s-lab/commit/05283d84cd4dba23f8ff2343d2f7ab834a5de9c7))
+
 ## [0.4.0](https://github.com/denyall-dev/k8s-lab/compare/v0.3.1...v0.4.0) (2026-12-20)
 
 
