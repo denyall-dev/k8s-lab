@@ -74,13 +74,23 @@ class AppsRepo(unittest.TestCase):
         self.assertIsNone(self.applied(""))
 
     def test_one_application_per_directory(self):
-        (appset,) = self.applied("https://github.com/me/deployment.git")
+        _, appset = self.applied("https://github.com/me/deployment.git")
         gen = appset["spec"]["generators"][0]["git"]
         self.assertEqual(gen["directories"], [{"path": "apps/*"}])
         self.assertEqual(appset["spec"]["template"]["spec"]["destination"]["namespace"], "{{.path.basename}}")
 
+    def test_apps_get_their_own_project(self):
+        project, appset = self.applied("https://github.com/me/deployment.git")
+        self.assertEqual(appset["spec"]["template"]["spec"]["project"], "apps")
+        spec = project["spec"]
+        self.assertEqual(spec["sourceRepos"], ["https://github.com/me/deployment.git"])
+        self.assertEqual(spec["clusterResourceWhitelist"], [{"group": "", "kind": "Namespace"}])
+        denied = {d["namespace"] for d in spec["destinations"] if d["namespace"].startswith("!")}
+        self.assertTrue({"!argocd", "!kube-system", "!vault", "!external-secrets"} <= denied)
+        self.assertEqual(spec["destinations"][-1]["namespace"], "*")
+
     def test_private_repo_gets_a_credential(self):
-        secret, _ = self.applied("https://github.com/me/deployment.git", "gh")
+        secret, _, _ = self.applied("https://github.com/me/deployment.git", "gh")
         self.assertEqual(secret["stringData"]["url"], "https://github.com/me/deployment.git")
 
 
