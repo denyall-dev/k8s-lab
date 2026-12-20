@@ -296,10 +296,14 @@ Nothing unseals it automatically: that would need the unseal key inside the clus
 If Vault is initialized but `vault-init.json` does not match it, `./lab` refuses to use it
 rather than trust a Vault somebody else initialized; `./lab down && ./lab up` recreates it.
 
-Local-lab trade-offs, on purpose: the load balancer listens on all interfaces, so
-until the first `up` initializes Vault (the few minutes Argo CD is syncing) anyone
-on your network could initialize it first; the guard above turns that into a
-`down`/`up`, not a takeover. The root token is kept and reused by `up`/`start`
+Ports 80 and 443 listen on 127.0.0.1 only (`[lab] listen` in `lab.ini`). With
+`listen = 0.0.0.0` other machines on your network reach the lab, and until the
+first `up` initializes Vault (the few minutes Argo CD is syncing) anyone there
+could initialize it first; the guard above turns that into a `down`/`up`, not a
+takeover. A cluster created by an earlier release listens on every interface: `./lab up`
+warns, and `./lab down && ./lab up` applies the setting.
+
+Local-lab trade-offs, on purpose: the root token is kept and reused by `up`/`start`
 rather than revoked after bootstrap, and `./lab creds` prints it for the UI.
 
 ## Versions and releases
