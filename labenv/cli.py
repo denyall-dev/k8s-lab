@@ -154,8 +154,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if name == "down":
             p.add_argument("--purge", action="store_true", help="also delete generated secrets and the CA")
     args = parser.parse_args(argv)
-    cfg = load()
     try:
+        cfg = load()
         COMMANDS[args.command][0](cfg, Kube(cfg.context), args)
     except LabError as err:
         return die(err)
