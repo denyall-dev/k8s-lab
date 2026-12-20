@@ -48,15 +48,15 @@ def trust(crt: Path) -> bool:
         # The current user's Root store: no administrator needed. Windows shows a
         # security warning naming the CA's thumbprint; answer Yes.
         step(f"Trusting {crt} for the current Windows user (Windows asks you to confirm)")
-        run(["certutil", "-user", "-addstore", "-f", "Root", str(crt)], capture=False)
+        run(["certutil", "-user", "-addstore", "-f", "Root", str(crt)], capture=False, timeout=None)
     elif system == "Darwin":
         step(f"Trusting {crt} system-wide (asks for your password)")
         run(["sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", MAC_KEYCHAIN, str(crt)],
-            capture=False)
+            capture=False, timeout=None)
     elif system == "Linux" and shutil.which("update-ca-certificates"):
         step(f"Trusting {crt} system-wide (asks for your password)")
-        run(["sudo", "cp", str(crt), LINUX_PATH], capture=False)
-        run(["sudo", "update-ca-certificates"], capture=False)
+        run(["sudo", "cp", str(crt), LINUX_PATH], capture=False, timeout=None)
+        run(["sudo", "update-ca-certificates"], capture=False, timeout=None)
     else:
         return False
     return True
@@ -75,13 +75,13 @@ def untrust(crt: Path) -> None:
     if system == "Windows":
         step(f"Removing the lab CA ({thumbprint}) from the current Windows user's Root store "
              "(Windows asks you to confirm)")
-        run(["certutil", "-user", "-delstore", "Root", thumbprint], capture=False)
+        run(["certutil", "-user", "-delstore", "Root", thumbprint], capture=False, timeout=None)
     elif system == "Darwin":
         step(f"Removing the lab CA ({thumbprint}) from the System keychain (asks for your password)")
-        run(["sudo", "security", "delete-certificate", "-Z", thumbprint, MAC_KEYCHAIN], capture=False)
+        run(["sudo", "security", "delete-certificate", "-Z", thumbprint, MAC_KEYCHAIN], capture=False, timeout=None)
     else:
         step(f"Removing {LINUX_PATH} (asks for your password)")
-        run(["sudo", "rm", "-f", LINUX_PATH], capture=False)
-        run(["sudo", "update-ca-certificates", "--fresh"], capture=False)
+        run(["sudo", "rm", "-f", LINUX_PATH], capture=False, timeout=None)
+        run(["sudo", "update-ca-certificates", "--fresh"], capture=False, timeout=None)
     info("done. Firefox keeps its own store: remove it there yourself "
          "(Settings > Privacy & Security > Certificates > View Certificates > Authorities).")
