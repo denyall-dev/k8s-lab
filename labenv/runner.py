@@ -16,6 +16,7 @@ workspace cache is gone, and the registration lives in the container.
 import json
 import platform
 import re
+import shutil
 import socket
 from pathlib import Path, PurePosixPath
 from typing import List, Optional, Union
@@ -41,17 +42,29 @@ def _name() -> str:
     return "k8s-lab-runner-" + (host or socket.gethostname()).split(".")[0].lower()
 
 
-def _check_access(cfg: Config) -> None:
+def _access_problem(cfg: Config) -> Optional[str]:
+    """Why this org's runners must not run on this machine, or None."""
+    if not cfg.github_org:
+        return "[github] org is not set, so the runner group cannot be checked."
+    if not shutil.which("gh"):
+        return "The GitHub CLI (gh) is needed to check the runner group."
     groups = run(["gh", "api", f"orgs/{_org(cfg)}/actions/runner-groups"], check=False)
     if groups.returncode != 0:
-        raise LabError("Registering an org runner needs the admin:org scope:\n"
-                       "  gh auth refresh -h github.com -s admin:org")
+        return ("Checking the org's runner group needs the admin:org scope:\n"
+                "  gh auth refresh -h github.com -s admin:org")
     for group in json.loads(groups.stdout)["runner_groups"]:
         if group["default"] and group.get("allows_public_repositories"):
-            raise LabError(f"Runner group '{group['name']}' allows public repositories. A pull request "
-                           "from a fork of a public repository could run code on this machine, as root "
-                           "with the Docker socket. Turn that off first: Organization settings > "
-                           "Actions > Runner groups > Default.")
+            return (f"Runner group '{group['name']}' allows public repositories. A pull request "
+                    "from a fork of a public repository could run code on this machine, as root "
+                    "with the Docker socket. Turn that off first: Organization settings > "
+                    "Actions > Runner groups > Default.")
+    return None
+
+
+def _check_access(cfg: Config) -> None:
+    problem = _access_problem(cfg)
+    if problem:
+        raise LabError(problem)
 
 
 def _org(cfg: Config) -> str:
@@ -145,6 +158,12 @@ def start_existing(cfg: Config) -> None:
     if not names:
         return
     step("Starting this machine's self-hosted runners")
+    # The group setting can have changed since `./lab runner` checked it.
+    problem = _access_problem(cfg)
+    if problem:
+        info(f"WARNING: left stopped: {', '.join(names)}. {problem}\n"
+             "Then `./lab start` starts them, or `./lab runner-remove` removes them.")
+        return
     for name in names:
         run(["docker", "start", name])
         info(f"{name} started")
