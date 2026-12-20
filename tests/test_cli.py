@@ -1,4 +1,5 @@
 """Run: /usr/bin/python3 -m unittest discover tests"""
+import contextlib
 import sys
 import unittest
 from pathlib import Path
@@ -66,13 +67,45 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(events, list(names[:-1]) + ["unseal", "verify", "connect_apps_repo", "runners"])
 
 
+@contextlib.contextmanager
+def github_mocked():
+    """No real gh, ssh-keygen or output: a token "tok" and a deploy key "KEY"."""
+    ra = cli.cluster.repo_access
+    with mock.patch.object(ra, "out", return_value="tok"), \
+            mock.patch.object(ra, "ensure_deploy_key", return_value="KEY"), \
+            mock.patch.object(ra, "info"), mock.patch.object(cli.cluster, "info"), \
+            mock.patch.object(cli.cluster, "step"):
+        yield
+
+
 class AppsRepo(unittest.TestCase):
     def applied(self, url, auth="none"):
         cfg = SimpleNamespace(apps_repo_url=url, apps_revision="main", apps_path="apps", apps_auth=auth)
-        kube = mock.Mock()
-        with mock.patch.object(cli.cluster, "out", return_value="tok"), mock.patch.object(cli.cluster, "step"):
+        self.kube = kube = mock.Mock()
+        kube.get_json.return_value = None
+        with github_mocked():
             cli.cluster.connect_apps_repo(cfg, kube)
         return kube.apply.call_args.args if kube.apply.called else None
+
+    def test_deploy_key_reads_over_ssh_everywhere(self):
+        secret, project, appset = self.applied("https://github.com/me/deployment.git", "deploy-key")
+        ssh = "git@github.com:me/deployment.git"
+        self.assertEqual(secret["stringData"], {"url": ssh, "sshPrivateKey": "KEY"})
+        self.assertEqual(project["spec"]["sourceRepos"], [ssh])
+        self.assertEqual(appset["spec"]["generators"][0]["git"]["repoURL"], ssh)
+        self.assertEqual(appset["spec"]["template"]["spec"]["source"]["repoURL"], ssh)
+
+    def test_public_again_deletes_the_credential(self):
+        self.applied("https://github.com/me/deployment.git", "none")
+        self.kube.kubectl.assert_any_call("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
+
+    def test_emptied_repo_url_disconnects(self):
+        kube = mock.Mock()
+        kube.get_json.return_value = {"kind": "ApplicationSet"}
+        with github_mocked():
+            cli.cluster.connect_apps_repo(SimpleNamespace(apps_repo_url=""), kube)
+        deleted = [c.args[3] for c in kube.kubectl.call_args_list]
+        self.assertEqual(deleted, ["applicationset", "appproject", "secret"])
 
     def test_no_repo_no_apps(self):
         self.assertIsNone(self.applied(""))
@@ -102,10 +135,21 @@ class PlatformRepo(unittest.TestCase):
     def applied(self, auth):
         cfg = SimpleNamespace(repo_url="https://github.com/me/k8s-lab.git", revision="main",
                               repo_path="platform", repo_auth=auth, domain="127.0.0.1.nip.io")
-        kube = mock.Mock()
-        with mock.patch.object(cli.cluster, "out", return_value="tok"), mock.patch.object(cli.cluster, "step"):
+        self.kube = kube = mock.Mock()
+        with github_mocked():
             cli.cluster.connect_platform_repo(cfg, kube)
         return kube.apply.call_args.args
+
+    def test_deploy_key_points_root_and_children_at_ssh(self):
+        secret, app = self.applied("deploy-key")
+        ssh = "git@github.com:me/k8s-lab.git"
+        self.assertEqual(secret["stringData"]["url"], ssh)
+        self.assertEqual(app["spec"]["source"]["repoURL"], ssh)
+        self.assertEqual(app["spec"]["source"]["helm"]["valuesObject"]["repoURL"], ssh)
+
+    def test_public_again_deletes_the_credential(self):
+        self.applied("none")
+        self.kube.kubectl.assert_any_call("-n", "argocd", "delete", "secret", "platform-repo", "--ignore-not-found")
 
     def test_public_repo_needs_no_credentials(self):
         objs = self.applied("none")
