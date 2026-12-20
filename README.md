@@ -266,7 +266,7 @@ this repository, push your branch, and point the lab at it:
 [platform]
 repo_url = https://github.com/<you>/k8s-lab.git
 revision = my-branch
-# auth = gh   # if the fork is private: Argo CD reads it with your `gh auth token`
+# auth = deploy-key   # if the fork is private: Argo CD reads it with a read-only deploy key
 ```
 
 ### Multi-node

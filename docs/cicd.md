@@ -103,7 +103,7 @@ That gives two ways to run the pipeline:
 | Repositories | public | private |
 | Runs CI | GitHub-hosted runners, free | `./lab runner` on your laptop (free, unlimited), `RUNS_ON` set per repository |
 | Security features | rulesets, environments, secret scanning, CodeQL | Dependabot only |
-| Argo CD reads `deployment` | without credentials | with your `gh` token (`[apps] auth = gh`) |
+| Argo CD reads `deployment` | without credentials | with a read-only deploy key (`[apps] auth = deploy-key`) |
 | Cluster pulls images | public package, without credentials | public package still works; a private one needs a pull secret (not automated yet) |
 
 Track B is how teams with private code often work, and the runner on your
@@ -263,8 +263,14 @@ gh auth refresh -h github.com -s admin:org     # registering org runners needs i
 gh variable set RUNS_ON --body self-hosted -R alice-lab/sample-app
 ```
 
-and in `lab.local.ini` add `auth = gh` under `[apps]`, then `./lab apps`
-(Argo CD then reads `deployment` with your `gh` token).
+and in `lab.local.ini` add `auth = deploy-key` under `[apps]`, then `./lab apps`.
+It makes an SSH key in `~/.local/share/k8s-lab/deploy-keys/`, adds its public
+half to `deployment` as a **read-only** deploy key (*k8s-lab Argo CD (<host>)*),
+and gives Argo CD the private half, which reads that one repository and writes
+nothing. (`auth = gh` also works, but copies your own `gh` token into the
+cluster, which can do whatever you can on GitHub.) The `admin:org` scope above
+stays in your `gh` on this machine, for registering runners; it never reaches
+the cluster.
 
 Set `RUNS_ON` **on the repository**, not on the organization. On a free
 organization, private repositories do not get organization variables or
@@ -286,8 +292,12 @@ pull secret, which is not automated yet; that is a lab of its own (registry
 credentials in Vault, delivered by ESO).
 
 Back to Track A: make both repositories public, `gh variable delete RUNS_ON -R
-alice-lab/sample-app`, remove `auth = gh` from `[apps]` and run `./lab apps`
-(it deletes the stored token), and `./lab runner-remove`.
+alice-lab/sample-app`, remove `auth = deploy-key` from `[apps]` and run `./lab apps`
+(it deletes the key from the cluster; `gh repo deploy-key list -R alice-lab/deployment`
+and `delete` remove it from GitHub), and `./lab runner-remove`. Emptying
+`[apps] repo_url` and running `./lab apps` disconnects the lab from the
+repository: the ApplicationSet, the AppProject and the credential go, the apps'
+namespaces stay.
 
 ## What you can learn on it
 
@@ -383,7 +393,7 @@ which is how the labs on [denyall.dev](https://denyall.dev) are written.
 - **The deploy job fails to push `deploy/sample-app`:** the key lacks write
   access or is on another repository; run `./lab deploy-key sample-app` again.
 - **No `app-…` Applications:** `[apps] repo_url` is empty or wrong; fix it and
-  run `./lab apps`. A private repository needs `auth = gh` under `[apps]`.
+  run `./lab apps`. A private repository needs `auth = deploy-key` under `[apps]`.
 - **A new version takes minutes to appear:** Argo CD polls every 3 minutes;
   see step 6 to refresh now.
 - **`./lab runner` refuses:** it needs `gh auth refresh -s admin:org`, and the
