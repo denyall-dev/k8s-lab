@@ -70,15 +70,24 @@ def k3d_config(cfg: Config) -> dict:
         # that port comes from the range Hyper-V and WSL reserve blocks in, so creation can
         # fail with "address already in use"; and the API is no one else's business.
         "kubeAPI": {"hostIP": "127.0.0.1", "hostPort": str(API_PORT)},
+        # Without a host address Docker publishes on every interface: the whole network
+        # would reach the lab. [lab] listen chooses; the default is this machine only.
         "ports": [
-            {"port": "443:443", "nodeFilters": ["loadbalancer"]},
-            {"port": "80:80", "nodeFilters": ["loadbalancer"]},
+            {"port": f"{cfg.listen}:443:443", "nodeFilters": ["loadbalancer"]},
+            {"port": f"{cfg.listen}:80:80", "nodeFilters": ["loadbalancer"]},
         ],
         "options": {
             "k3d": {"wait": True, "timeout": "300s"},
             "kubeconfig": {"updateDefaultKubeconfig": True, "switchCurrentContext": False},
         },
     }
+
+
+def listen_address(cfg: Config) -> Optional[str]:
+    """The host address the running cluster publishes port 443 on, e.g. 0.0.0.0."""
+    result = run(["docker", "port", f"k3d-{cfg.cluster_name}-serverlb", "443/tcp"], check=False)
+    lines = result.stdout.split() if result.returncode == 0 else []
+    return lines[0].rsplit(":", 1)[0].strip("[]") if lines else None
 
 
 def create_cluster(cfg: Config, kube: Kube) -> None:
@@ -90,6 +99,10 @@ def create_cluster(cfg: Config, kube: Kube) -> None:
             info(f"it has {agent_count(existing)} agents, lab.ini asks for {cfg.agents}: "
                  "the count applies when the cluster is created (`./lab down && ./lab up`)")
         run(["k3d", "cluster", "start", cfg.cluster_name])
+        bound = listen_address(cfg)
+        if bound and bound != cfg.listen:
+            info(f"WARNING: ports 80/443 listen on {bound}, lab.ini asks for {cfg.listen}: "
+                 "the address applies when the cluster is created (`./lab down && ./lab up`)")
         return
     path = cfg.state_dir / "k3d.json"
     cfg.state_dir.mkdir(parents=True, exist_ok=True)

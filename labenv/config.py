@@ -33,6 +33,7 @@ class Config:
     repo_auth: str
     state_dir: Path
     agents: int
+    listen: str
     min_docker_memory_gb: int
     k3s_image: str
     github_org: str
@@ -75,6 +76,7 @@ def load() -> Config:
         repo_auth=get("platform", "auth").strip().lower(),
         state_dir=Path(os.path.expanduser(get("lab", "state_dir"))),
         agents=int(get("lab", "agents")),
+        listen=get("lab", "listen").strip(),
         min_docker_memory_gb=int(get("lab", "min_docker_memory_gb")),
         k3s_image=get("versions", "k3s_image"),
         github_org=get("github", "org").strip(),
