@@ -10,8 +10,8 @@ from labenv import cluster  # noqa: E402
 from labenv.sh import LabError  # noqa: E402
 
 
-def cfg(agents):
-    return SimpleNamespace(cluster_name="k8s-lab", k3s_image="rancher/k3s:test", agents=agents)
+def cfg(agents, listen="127.0.0.1"):
+    return SimpleNamespace(cluster_name="k8s-lab", k3s_image="rancher/k3s:test", agents=agents, listen=listen)
 
 
 class K3dConfig(unittest.TestCase):
@@ -28,6 +28,20 @@ class K3dConfig(unittest.TestCase):
 
     def test_api_is_on_loopback_at_a_fixed_port(self):
         self.assertEqual(cluster.k3d_config(cfg(0))["kubeAPI"], {"hostIP": "127.0.0.1", "hostPort": "6550"})
+
+    def test_ingress_listens_on_loopback_by_default(self):
+        self.assertEqual([p["port"] for p in cluster.k3d_config(cfg(0))["ports"]],
+                         ["127.0.0.1:443:443", "127.0.0.1:80:80"])
+
+    def test_listen_opens_it_on_request(self):
+        self.assertEqual(cluster.k3d_config(cfg(0, "0.0.0.0"))["ports"][0]["port"], "0.0.0.0:443:443")
+
+    def test_bound_address_is_read_from_docker(self):
+        for stdout, expected in (("0.0.0.0:443\n[::]:443\n", "0.0.0.0"), ("127.0.0.1:443\n", "127.0.0.1")):
+            with mock.patch.object(cluster, "run", return_value=SimpleNamespace(returncode=0, stdout=stdout)):
+                self.assertEqual(cluster.listen_address(cfg(0)), expected)
+        with mock.patch.object(cluster, "run", return_value=SimpleNamespace(returncode=1, stdout="")):
+            self.assertIsNone(cluster.listen_address(cfg(0)))
 
     def test_negative_is_refused(self):
         with self.assertRaises(LabError):

@@ -70,15 +70,24 @@ def k3d_config(cfg: Config) -> dict:
         # that port comes from the range Hyper-V and WSL reserve blocks in, so creation can
         # fail with "address already in use"; and the API is no one else's business.
         "kubeAPI": {"hostIP": "127.0.0.1", "hostPort": str(API_PORT)},
+        # Without a host address Docker publishes on every interface: the whole network
+        # would reach the lab. [lab] listen chooses; the default is this machine only.
         "ports": [
-            {"port": "443:443", "nodeFilters": ["loadbalancer"]},
-            {"port": "80:80", "nodeFilters": ["loadbalancer"]},
+            {"port": f"{cfg.listen}:443:443", "nodeFilters": ["loadbalancer"]},
+            {"port": f"{cfg.listen}:80:80", "nodeFilters": ["loadbalancer"]},
         ],
         "options": {
             "k3d": {"wait": True, "timeout": "300s"},
             "kubeconfig": {"updateDefaultKubeconfig": True, "switchCurrentContext": False},
         },
     }
+
+
+def listen_address(cfg: Config) -> Optional[str]:
+    """The host address the running cluster publishes port 443 on, e.g. 0.0.0.0."""
+    result = run(["docker", "port", f"k3d-{cfg.cluster_name}-serverlb", "443/tcp"], check=False)
+    lines = result.stdout.split() if result.returncode == 0 else []
+    return lines[0].rsplit(":", 1)[0].strip("[]") if lines else None
 
 
 def create_cluster(cfg: Config, kube: Kube) -> None:
@@ -90,6 +99,10 @@ def create_cluster(cfg: Config, kube: Kube) -> None:
             info(f"it has {agent_count(existing)} agents, lab.ini asks for {cfg.agents}: "
                  "the count applies when the cluster is created (`./lab down && ./lab up`)")
         run(["k3d", "cluster", "start", cfg.cluster_name])
+        bound = listen_address(cfg)
+        if bound and bound != cfg.listen:
+            info(f"WARNING: ports 80/443 listen on {bound}, lab.ini asks for {cfg.listen}: "
+                 "the address applies when the cluster is created (`./lab down && ./lab up`)")
         return
     path = cfg.state_dir / "k3d.json"
     cfg.state_dir.mkdir(parents=True, exist_ok=True)
@@ -194,6 +207,34 @@ def connect_platform_repo(cfg: Config, kube: Kube) -> None:
     kube.apply(*objects)
 
 
+# Namespaces of the platform and of Kubernetes itself, which no app may deploy into.
+# keycloak and openfga are on branch keycloak-openfga; listing them here costs nothing.
+PLATFORM_NAMESPACES = ["argocd", "cert-manager", "cnpg-system", "default", "external-secrets",
+                       "keycloak", "kube-node-lease", "kube-public", "kube-system", "openfga",
+                       "postgres", "vault"]
+
+
+def apps_project(cfg: Config) -> dict:
+    """What an app from the deployment repository may do: only that repository, only its own
+    namespace's resources, never a cluster-scoped one, never a platform namespace.
+
+    Argo CD's `default` project allows every repository, namespace and kind: a change merged
+    into the deployment repository could create a ClusterRoleBinding or replace Vault."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "AppProject",
+        "metadata": {"name": "apps", "namespace": "argocd"},
+        "spec": {
+            "description": "Apps from [apps] repo_url: their own namespaces only.",
+            "sourceRepos": [cfg.apps_repo_url],
+            "destinations": [{"server": "https://kubernetes.default.svc", "namespace": f"!{ns}"}
+                             for ns in PLATFORM_NAMESPACES]
+                            + [{"server": "https://kubernetes.default.svc", "namespace": "*"}],
+            # CreateNamespace=true needs Namespace; nothing else cluster-scoped.
+            "clusterResourceWhitelist": [{"group": "", "kind": "Namespace"}],
+        },
+    }
+
+
 def connect_apps_repo(cfg: Config, kube: Kube) -> None:
     """One Argo CD Application per directory under [apps] path, if a deployment repository is set."""
     if not cfg.apps_repo_url:
@@ -213,6 +254,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
         kube.kubectl("-n", "argocd", "delete", "secret", "apps-repo", "--ignore-not-found")
     else:
         raise LabError(f"[apps] auth must be none or gh, not {cfg.apps_auth!r}")
+    objects.append(apps_project(cfg))
     objects.append({
         "apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet",
         "metadata": {"name": "apps", "namespace": "argocd"},
@@ -227,7 +269,7 @@ def connect_apps_repo(cfg: Config, kube: Kube) -> None:
             "template": {
                 "metadata": {"name": "app-{{.path.basename}}"},
                 "spec": {
-                    "project": "default",
+                    "project": "apps",
                     "source": {"repoURL": cfg.apps_repo_url, "targetRevision": cfg.apps_revision,
                                "path": "{{.path.path}}"},
                     "destination": {"server": "https://kubernetes.default.svc",

@@ -33,6 +33,7 @@ class Config:
     repo_auth: str
     state_dir: Path
     agents: int
+    listen: str
     min_docker_memory_gb: int
     keycloak_admin_user: str
     keycloak_admin_password: str
@@ -77,6 +78,7 @@ def load() -> Config:
         repo_auth=get("platform", "auth").strip().lower(),
         state_dir=Path(os.path.expanduser(get("lab", "state_dir"))),
         agents=int(get("lab", "agents")),
+        listen=get("lab", "listen").strip(),
         min_docker_memory_gb=int(get("lab", "min_docker_memory_gb")),
         keycloak_admin_user=get("keycloak", "admin_user"),
         keycloak_admin_password=get("keycloak", "admin_password"),

@@ -1,6 +1,6 @@
 # One PostgreSQL instance shared by every component; each consumer gets its
-# own database and role. Role passwords live in Secrets created outside git
-# (./lab generates them).
+# own database and role. Role passwords live in Secrets pg-role-<name> in this
+# namespace, created outside git: ./lab creates none on main (no databases).
 instances: 1
 storage: 5Gi
 # minimal: PostgreSQL without the barman-cloud backup tools, which the lab does not

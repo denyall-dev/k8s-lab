@@ -1,16 +1,19 @@
-# Deployed into the external-secrets namespace. Services reference the store
-# as `secretStoreRef: {kind: ClusterSecretStore, name: vault}`.
+# Deployed into the external-secrets namespace. Two ClusterSecretStores:
 #
-# Vault side, created by ./lab during bootstrap with
-# the root token. The names here and there must match:
+#   vault-apps  for apps: `secretStoreRef: {kind: ClusterSecretStore, name: vault-apps}`.
+#               ESO logs in to Vault as ServiceAccount `vault-reader` of the
+#               ExternalSecret's own namespace, and Vault lets that namespace read
+#               secret/apps/<namespace>/* and nothing else. App A cannot read app B's.
+#   vault       the platform's own (./lab verify): secret/lab/*, namespace default only.
+#
+# Vault side, created by ./lab during bootstrap with the root token (labenv/vault.py).
+# The names here and there must match:
 #   KV v2 mount              secret/
 #   Kubernetes auth mount    auth/kubernetes   (kubernetes_host = the in-cluster API server)
-#   role                     external-secrets
-#     bound_service_account_names       eso-vault-auth
-#     bound_service_account_namespaces  external-secrets
-#     audience                          vault
-#     token_policies                    external-secrets-read
-#   policy external-secrets-read: read on secret/data/*, read+list on secret/metadata/*
+#   role external-secrets    ServiceAccount external-secrets/eso-vault-auth, audience vault,
+#                            policy external-secrets-read: read secret/data/lab/*
+#   role apps                ServiceAccount vault-reader in any namespace, audience vault,
+#                            policy apps-read: read secret/data/apps/<its namespace>/*
 domain: 127.0.0.1.nip.io
 name: vault
 kv:
@@ -20,6 +23,13 @@ auth:
   role: external-secrets
   serviceAccount: eso-vault-auth
   audience: vault
+# Namespaces that may use store `vault` (secret/lab/*): ./lab verify's.
+platformConsumers: [default]
+apps:
+  name: vault-apps
+  role: apps
+  # Each app namespace creates this ServiceAccount; see README, "Secrets for your app".
+  serviceAccount: vault-reader
 # ServiceAccount of the ESO controller (infra/external-secrets/values.yaml).
 esoServiceAccount: external-secrets
 # The Vault ingress certificate's Secret; its ca.crt is the local root CA.

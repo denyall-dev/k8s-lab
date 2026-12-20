@@ -134,12 +134,16 @@ Open them once:
 | Public packages | the cluster pulls the image without credentials | Organization settings → **Packages** → Package creation → tick **Public** → Save (browser only; there is no API for it) |
 | Actions may create pull requests | `promote` turns CI's proposals into pull requests | `gh api -X PUT orgs/alice-lab/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`, or Organization settings → Actions → General |
 
-Then tell the lab which organization is yours, in `lab.local.ini` of your
-k8s-lab checkout:
+Then tell the lab which organization is yours and which repository will be
+your deployment repository (you create it in step 2), in `lab.local.ini` of
+your k8s-lab checkout:
 
 ```ini
 [github]
 org = alice-lab
+
+[apps]
+repo_url = https://github.com/alice-lab/deployment.git
 ```
 
 ### 2. Create your two repositories from the templates
@@ -173,9 +177,12 @@ renders the app itself before it opens one.
 public key to `alice-lab/deployment` as a deploy key with write access, and
 stores the private key as the Actions secret `DEPLOY_KEY` of
 `alice-lab/sample-app`. No copy stays on your machine. Run it again to rotate;
-with several apps, name them all: `./lab deploy-key sample-app billing`. The
-key can write to the repository, but `main` is protected, so all it can do is
-push `deploy/sample-app`, and from that `promote` takes two values.
+with several apps, name them all: `./lab deploy-key sample-app billing` (each
+gets its own key). A deploy key can write to every branch of `deployment`;
+`main` is protected, so it cannot change what runs without a pull request.
+CI uses it only to push `deploy/sample-app`, and from that branch `promote`
+takes two values. A leaked key could still push or delete other branches:
+that is a lab exercise, not a guarantee.
 
 Why a deploy key and not a personal access token: it is scoped to one
 repository, belongs to no person, and is created without a browser. A token
@@ -201,11 +208,7 @@ public for every later version.
 
 ### 5. Point the lab at your deployment repository
 
-```ini
-# lab.local.ini
-[apps]
-repo_url = https://github.com/alice-lab/deployment.git
-```
+`[apps] repo_url` is set since step 1; now that the repository exists:
 
 ```sh
 ./lab apps     # also done by every ./lab up
@@ -342,7 +345,7 @@ which is how the labs on [denyall.dev](https://denyall.dev) are written.
 | Platform | `denyall-dev/k8s-lab`, `platform/` | Argo CD Application `root`, created by `./lab up` |
 | Your apps | `[apps] repo_url`, `apps/*` | ApplicationSet `apps`, one Application `app-<dir>` per directory, namespace `<dir>` |
 | App CI | `sample-app/.github/workflows/ci.yml` | pull request: test, image build; main: test → image → propose on `deploy/<app>`; `RUNS_ON` picks the runner |
-| CI → deployment | deploy key | `./lab deploy-key <app>`; secret `DEPLOY_KEY` in the app repo; can only push `deploy/<app>` once `main` is protected |
+| CI → deployment | deploy key, one per app | `./lab deploy-key <app>`; secret `DEPLOY_KEY` in the app repo; writes any branch but `main`, which is protected |
 | Promotion | `deployment/.github/workflows/promote.yml` | `deploy/<app>` → pull request `deploy: <app> <tag>`, merged unless `AUTO_MERGE=false` |
 | Rules | ruleset *protect main* | `./lab protect <repo>…`: pull request only, squash, required checks |
 | Images | GHCR `ghcr.io/<org>/<app>` | public package for Track A |

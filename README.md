@@ -183,6 +183,37 @@ Endpoints, with the default domain:
 The same URLs work from inside the cluster: CoreDNS rewrites `*.<domain>` to the
 ingress, so a service validating Keycloak tokens uses the issuer URL a browser sees.
 
+### Secrets for your app
+
+An app in namespace `<ns>` reads Vault's `secret/apps/<ns>/*` and nothing else.
+Write a value (Vault UI, or `vault kv put -mount=secret apps/sample-app/db password=...`
+with the root token from `./lab creds`), then put these next to the app's manifests:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-reader          # the name the store logs in as; no pod needs to use it
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db
+spec:
+  secretStoreRef: { kind: ClusterSecretStore, name: vault-apps }
+  target: { name: db }
+  data:
+    - secretKey: password
+      remoteRef: { key: apps/sample-app/db, property: password }
+```
+
+ESO logs in to Vault as `vault-reader` of the ExternalSecret's own namespace, and
+Vault's policy `apps-read` is templated on that namespace, so an ExternalSecret in
+`billing` that asks for `apps/sample-app/db` gets *permission denied*. `./lab verify`
+checks both sides. The store `vault` is the platform's own (`secret/lab/*`, namespace
+`default` only).
+
 ## Configuration
 
 [`lab.ini`](lab.ini) holds the defaults: cluster name, domain, the repository
@@ -215,13 +246,17 @@ or `LAB_LAB_AGENTS=2 ./lab up`. The count applies when the cluster is created,
 so change it and run `./lab down && ./lab up`. Each agent is another k3s
 container, roughly 0.5 GB more of Docker's memory.
 
-Things to try with agents:
+Things to try with agents. `./lab` never changes your current kubectl
+context, so every command names the lab's (`k3d-k8s-lab`, with the default
+`cluster_name`); without it, `cordon` and `drain` would act on whatever
+cluster your kubeconfig points at:
 
 ```sh
-kubectl get nodes                                  # k3d-k8s-lab-server-0, -agent-0, -agent-1
-kubectl get pods -A -o wide                        # which node each pod runs on
-kubectl cordon k3d-k8s-lab-agent-0                 # no new pods there
-kubectl drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data
+alias k='kubectl --context k3d-k8s-lab'           # PowerShell: function k { kubectl --context k3d-k8s-lab @args }
+k get nodes                                        # k3d-k8s-lab-server-0, -agent-0, -agent-1
+k get pods -A -o wide                              # which node each pod runs on
+k cordon k3d-k8s-lab-agent-0                       # no new pods there
+k drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data
 docker stop k3d-k8s-lab-agent-1                    # a node "fails"; watch the pods
 docker start k3d-k8s-lab-agent-1
 ```
@@ -232,8 +267,8 @@ What happens with the default platform (checked with `agents = 2`):
   and keeps working.
 - **Drain the node running Postgres:** the drain does not finish. CloudNativePG
   sets a PodDisruptionBudget (`postgres/pg-primary`) that forbids evicting the
-  only instance, so `kubectl drain` retries until its timeout. Run
-  `kubectl uncordon <node>` to undo, or add Postgres instances first.
+  only instance, so `k drain` retries until its timeout. Run
+  `k uncordon <node>` to undo, or add Postgres instances first.
 - **Stop the node running Vault** (`docker stop`): the node turns `NotReady`
   after about 50 s. Start it again and Vault's pod restarts **sealed**, so
   `./lab unseal` is needed before secrets sync again; `./lab verify` then
@@ -270,8 +305,8 @@ Sync order:
 4. Creates per-machine secrets and the root CA, generated once into `~/.local/share/k8s-lab` and reused: Postgres role passwords and the CA cert-manager signs with.
 5. Installs Argo CD with Helm and creates the `root` Application pointing at `platform/` in the configured repository.
 6. Waits until every Application is Synced and Healthy.
-7. Initializes Vault on the first run (unseal key and root token go to `~/.local/share/k8s-lab/vault-init.json`, mode 0600), unseals it on every run, and with the root token creates the KV v2 mount `secret/`, Kubernetes auth, and the `external-secrets` role and policy the `ClusterSecretStore` logs in with. Every Vault step is idempotent.
-8. Runs `verify`: same issuer and certificate from host and pod, OpenFGA refuses requests without a valid token, Vault unsealed, the store Ready, and one `ExternalSecret` synced from Vault.
+7. Initializes Vault on the first run (unseal key and root token go to `~/.local/share/k8s-lab/vault-init.json`, mode 0600), unseals it on every run, and with the root token creates the KV v2 mount `secret/`, Kubernetes auth, the `external-secrets` role and policy the platform's `ClusterSecretStore` `vault` logs in with (`secret/lab/*`), and the `apps` role and namespace-templated policy of `vault-apps` (`secret/apps/<namespace>/*`). Every Vault step is idempotent.
+8. Runs `verify`: same issuer and certificate from host and pod, OpenFGA refuses requests without a valid token, Vault unsealed, the store Ready, one `ExternalSecret` synced from Vault, and two throwaway namespaces: one reads its own app secret, the other is refused it.
 
 Data lives in the cluster's volumes: it survives `stop`/`start` and reboots, and is deleted by `down`.
 
@@ -282,10 +317,14 @@ Nothing unseals it automatically: that would need the unseal key inside the clus
 If Vault is initialized but `vault-init.json` does not match it, `./lab` refuses to use it
 rather than trust a Vault somebody else initialized; `./lab down && ./lab up` recreates it.
 
-Local-lab trade-offs, on purpose: the load balancer listens on all interfaces, so
-until the first `up` initializes Vault (the few minutes Argo CD is syncing) anyone
-on your network could initialize it first; the guard above turns that into a
-`down`/`up`, not a takeover. The root token is kept and reused by `up`/`start`
+Ports 80 and 443 listen on 127.0.0.1 only (`[lab] listen` in `lab.ini`). With
+`listen = 0.0.0.0` other machines on your network reach the lab, and until the
+first `up` initializes Vault (the few minutes Argo CD is syncing) anyone there
+could initialize it first; the guard above turns that into a `down`/`up`, not a
+takeover. A cluster created by an earlier release listens on every interface: `./lab up`
+warns, and `./lab down && ./lab up` applies the setting.
+
+Local-lab trade-offs, on purpose: the root token is kept and reused by `up`/`start`
 rather than revoked after bootstrap, and `./lab creds` prints it for the UI.
 
 ## Versions and releases
