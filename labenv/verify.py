@@ -86,7 +86,7 @@ def vault_via_eso(cfg: Config, kube: Kube) -> Dict[str, bool]:
     own, other = apps_isolation(cfg, kube)
     return {
         "Vault is initialized and unsealed": status["initialized"] and not status["sealed"],
-        "Vault accepts the root token in state_dir (we initialized it)": vault.owns(cfg),
+        "Vault accepts the root token in state_dir (we initialized it)": vault.owns(cfg) is True,
         f"ClusterSecretStore {vault.STORE} is Ready": store.returncode == 0,
         "an ExternalSecret syncs the value written to Vault":
             value == secrets.load_or_generate(cfg)["vault_verify"],

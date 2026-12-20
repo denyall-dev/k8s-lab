@@ -139,24 +139,53 @@ def _initialize(cfg: Config) -> Dict[str, str]:
 
 
 def _foreign(cfg: Config, why: str) -> LabError:
+    """Definite evidence: Vault answered, and said no to our key or token."""
     return LabError(
         f"Vault at https://{cfg.host('vault')} {why}.\n"
-        "It was initialized by something other than this machine's `./lab`, so it is not trusted.\n"
-        "Recreate it with `./lab down && ./lab up` (this deletes Vault's data).")
+        "So this Vault was not initialized with the keys in that file, and ./lab does not trust it.\n"
+        f"First make sure ./lab reads the right state_dir ({cfg.state_dir}; [lab] state_dir or "
+        "LAB_LAB_STATE_DIR), for example after restoring a backup or moving your home directory.\n"
+        "If it is right, `./lab down && ./lab up` recreates Vault. That DELETES every secret in it.")
 
 
-def owns(cfg: Config) -> bool:
-    """True if the root token in state_dir is accepted: this Vault is the one we initialized."""
+def _unavailable(cfg: Config, why: str) -> LabError:
+    """No definite answer: a restarting pod, a busy laptop. Never a reason to recreate."""
+    return LabError(
+        f"Vault at https://{cfg.host('vault')} did not give a definite answer: {why}.\n"
+        "That is usually temporary (Vault restarting, Docker short of memory or CPU). Your data is "
+        "not affected. Wait a minute and run `./lab unseal`; if it persists, look at\n"
+        f"  kubectl --context {cfg.context} -n vault get pods\n"
+        f"  kubectl --context {cfg.context} -n vault logs vault-0")
+
+
+def _try(cfg: Config, method: str, path: str, token: Optional[str] = None,
+         body: Optional[Dict[str, Any]] = None) -> Tuple[int, Any]:
+    """_call, with a network failure as code 0 instead of an exception."""
+    try:
+        return _call(cfg, method, path, token, body)
+    except (OSError, ssl.SSLError) as err:
+        return 0, str(err)
+
+
+def _definite(code: int) -> bool:
+    # 5xx: Vault is up but not ready (right after unseal it elects itself Raft leader);
+    # 0: no answer at all. Neither says anything about our key or token.
+    return 0 < code < 500
+
+
+def owns(cfg: Config, wait_s: int = 60) -> Optional[bool]:
+    """True if Vault accepts the root token in state_dir (it is the one we initialized),
+    False if it definitely rejects it, None if it gave no definite answer within wait_s."""
     keys = load_init(cfg)
     if keys is None:
         return False
-    # Right after unseal Vault answers 5xx for a few seconds while Raft elects
-    # itself leader; only a definite answer counts.
-    deadline = time.time() + 60
+    deadline = time.time() + wait_s
     while True:
-        code, _ = _call(cfg, "GET", "auth/token/lookup-self", keys["root_token"])
-        if code == 200 or code < 500 or time.time() > deadline:
+        code, _ = _try(cfg, "GET", "auth/token/lookup-self", keys["root_token"])
+        if _definite(code):
             return code == 200
+        if time.time() > deadline:
+            return None
         time.sleep(2)
 
 
@@ -170,11 +199,17 @@ def unseal(cfg: Config) -> Dict[str, str]:
     elif keys is None:
         raise _foreign(cfg, f"is initialized but {_init_file(cfg)} does not exist")
     if status["sealed"]:
-        code, data = _call(cfg, "PUT", "sys/unseal", body={"key": keys["unseal_key"]})
+        code, data = _try(cfg, "PUT", "sys/unseal", body={"key": keys["unseal_key"]})
+        if not _definite(code):
+            raise _unavailable(cfg, f"unseal answered {code or 'nothing'}: {data}")
+        # One key share unseals our Vault in one call; a 400, or still sealed, means another key.
         if code != 200 or not isinstance(data, dict) or data.get("sealed", True):
             raise _foreign(cfg, f"does not accept the unseal key in {_init_file(cfg)} ({code}: {data})")
         info("unsealed")
-    if not owns(cfg):
+    owned = owns(cfg)
+    if owned is None:
+        raise _unavailable(cfg, "it did not answer a token lookup for 60 s")
+    if not owned:
         raise _foreign(cfg, f"rejects the root token in {_init_file(cfg)}")
     return keys
 

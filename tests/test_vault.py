@@ -78,5 +78,49 @@ class Configure(unittest.TestCase):
         self.assertEqual(role["token_policies"], [vault.APPS_POLICY])
 
 
+
+class Unseal(unittest.TestCase):
+    """Only a definite no from Vault may lead to `down && up`, which deletes its data."""
+
+    cfg = SimpleNamespace(host=lambda s: f"{s}.lab", state_dir=Path("/state"), context="k3d-lab")
+    keys = {"unseal_key": "k", "root_token": "t"}
+
+    def unseal(self, answers):
+        def fake(cfg, method, path, token=None, body=None):
+            answer = answers[path]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(vault, "seal_status", return_value={"initialized": True, "sealed": True}),                 mock.patch.object(vault, "load_init", return_value=self.keys),                 mock.patch.object(vault, "_call", side_effect=fake), mock.patch.object(vault, "info"),                 mock.patch.object(vault.time, "sleep"), mock.patch.object(vault.time, "time", side_effect=range(0, 10**6, 30)):
+            return vault.unseal(self.cfg)
+
+    def assert_error(self, answers, says, never):
+        with self.assertRaises(vault.LabError) as err:
+            self.unseal(answers)
+        self.assertIn(says, str(err.exception))
+        self.assertNotIn(never, str(err.exception))
+
+    def test_ours(self):
+        self.assertEqual(self.unseal({"sys/unseal": (200, {"sealed": False}),
+                                      "auth/token/lookup-self": (200, {})}), self.keys)
+
+    def test_a_wrong_key_is_foreign(self):
+        self.assert_error({"sys/unseal": (400, {"errors": ["invalid key"]})}, "DELETES", "temporary")
+
+    def test_a_rejected_token_is_foreign(self):
+        self.assert_error({"sys/unseal": (200, {"sealed": False}),
+                           "auth/token/lookup-self": (403, {"errors": ["permission denied"]})}, "DELETES", "temporary")
+
+    def test_a_server_error_on_unseal_is_temporary(self):
+        self.assert_error({"sys/unseal": (503, None)}, "temporary", "DELETES")
+
+    def test_no_connection_on_unseal_is_temporary(self):
+        self.assert_error({"sys/unseal": ConnectionResetError("reset")}, "temporary", "DELETES")
+
+    def test_a_vault_that_keeps_failing_the_lookup_is_temporary(self):
+        self.assert_error({"sys/unseal": (200, {"sealed": False}),
+                           "auth/token/lookup-self": (500, None)}, "temporary", "DELETES")
+
+
 if __name__ == "__main__":
     unittest.main()
