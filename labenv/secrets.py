@@ -10,12 +10,12 @@ import os
 import secrets
 import socket
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from .config import Config
 from .sh import info, run
 
-GENERATED = ["pg_keycloak", "pg_openfga", "vault_verify"]
+GENERATED = ["pg_keycloak", "pg_openfga", "vault_verify", "keycloak_admin"]
 
 
 def load_or_generate(cfg: Config) -> Dict[str, str]:
@@ -48,7 +48,15 @@ def ensure_ca(cfg: Config) -> Path:
     return crt
 
 
-def manifests(cfg: Config, values: Dict[str, str]) -> List[dict]:
+def keycloak_admin_password(cfg: Config, values: Dict[str, str], current: Optional[str]) -> str:
+    """lab.ini's, else the one the running Keycloak was bootstrapped with, else a generated one.
+
+    Keycloak reads the bootstrap Secret only when it first creates the master realm, so
+    replacing the password of a running one would make `./lab creds` print a wrong one."""
+    return cfg.keycloak_admin_password or current or values["keycloak_admin"]
+
+
+def manifests(cfg: Config, values: Dict[str, str], keycloak_admin: str) -> List[dict]:
     """Namespaces and Secrets the platform references by name."""
     def ns(name: str) -> dict:
         return {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name}}
@@ -71,7 +79,7 @@ def manifests(cfg: Config, values: Dict[str, str]) -> List[dict]:
         secret("postgres", "pg-role-openfga",
                {"username": "openfga", "password": values["pg_openfga"]}, "kubernetes.io/basic-auth"),
         secret("keycloak", "keycloak-bootstrap-admin",
-               {"username": cfg.keycloak_admin_user, "password": cfg.keycloak_admin_password}),
+               {"username": cfg.keycloak_admin_user, "password": keycloak_admin}),
         secret("keycloak", "keycloak-db",
                {"username": "keycloak", "password": values["pg_keycloak"]}),
         secret("openfga", "openfga-datastore",

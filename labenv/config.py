@@ -81,7 +81,7 @@ def load() -> Config:
         listen=get("lab", "listen").strip(),
         min_docker_memory_gb=int(get("lab", "min_docker_memory_gb")),
         keycloak_admin_user=get("keycloak", "admin_user"),
-        keycloak_admin_password=get("keycloak", "admin_password"),
+        keycloak_admin_password=get("keycloak", "admin_password").strip(),
         k3s_image=get("versions", "k3s_image"),
         github_org=get("github", "org").strip(),
         apps_repo_url=get("apps", "repo_url").strip(),

@@ -1,4 +1,5 @@
 """Cluster lifecycle: k3d, in-cluster DNS, secrets, Argo CD and the GitOps hand-off."""
+import base64
 import json
 import re
 import time
@@ -136,7 +137,14 @@ def configure_dns(cfg: Config, kube: Kube) -> None:
 def create_secrets(cfg: Config, kube: Kube) -> None:
     step("Creating per-developer secrets and the local CA")
     secrets.ensure_ca(cfg)
-    kube.apply(*secrets.manifests(cfg, secrets.load_or_generate(cfg)))
+    values = secrets.load_or_generate(cfg)
+    current = kube.get_json("secret", "-n", "keycloak", "keycloak-bootstrap-admin")
+    current = base64.b64decode(current["data"]["password"]).decode() if current else None
+    password = secrets.keycloak_admin_password(cfg, values, current)
+    if password == "admin" and not cfg.keycloak_admin_password:
+        info("WARNING: Keycloak's admin password is still `admin` (created by an earlier release); "
+             "`./lab down && ./lab up` gives it a generated one")
+    kube.apply(*secrets.manifests(cfg, values, password))
 
 
 def install_argocd(cfg: Config, kube: Kube) -> None:

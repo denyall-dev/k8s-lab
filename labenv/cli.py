@@ -47,7 +47,8 @@ def creds(cfg, kube: Kube, args) -> None:
         return base64.b64decode(obj["data"][field]).decode() if obj else "(not created yet)"
 
     step("Credentials (local lab only)")
-    info(f"Keycloak admin: {cfg.keycloak_admin_user} / {cfg.keycloak_admin_password}")
+    info(f"Keycloak admin: {cfg.keycloak_admin_user} / "
+         f"{secret_field('keycloak', 'keycloak-bootstrap-admin', 'password')}")
     info(f"Argo CD admin:  admin / {secret_field('argocd', 'argocd-initial-admin-secret', 'password')}")
     keys = vault.load_init(cfg)
     info(f"Vault root:     {keys['root_token'] if keys else '(not initialized yet)'}")
