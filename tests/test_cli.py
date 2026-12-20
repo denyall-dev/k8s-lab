@@ -35,14 +35,18 @@ class Status(unittest.TestCase):
 
 
 class TrustCa(unittest.TestCase):
-    def test_windows_uses_the_current_user_root_store(self):
-        calls = []
-        with mock.patch.object(cli.platform, "system", return_value="Windows"), \
-                mock.patch.object(cli.secrets, "ensure_ca", return_value=Path("ca.crt")), \
-                mock.patch.object(cli, "run", side_effect=lambda args, **kw: calls.append(args)), \
-                mock.patch.object(cli, "info"), mock.patch.object(cli, "step"):
-            cli.trust_ca(None, None, None)
-        self.assertEqual(calls, [["certutil", "-user", "-addstore", "-f", "Root", "ca.crt"]])
+    def test_says_what_trusting_means_first(self):
+        said = []
+        with mock.patch.object(cli.secrets, "ensure_ca", return_value=Path("ca.crt")),                 mock.patch.object(cli.trust, "constrained", return_value=True),                 mock.patch.object(cli.trust, "trust", side_effect=lambda crt: said.append("TRUST") or True),                 mock.patch.object(cli, "info", side_effect=said.append):
+            cli.trust_ca(SimpleNamespace(domain="127.0.0.1.nip.io"), None, None)
+        self.assertLess(said.index(cli.trust.RISK), said.index("TRUST"))
+
+    def test_purge_untrusts_before_deleting_the_ca(self):
+        events = []
+        cfg = SimpleNamespace(cluster_name="k8s-lab", state_dir=Path("state"), ca_dir=Path("state/ca"))
+        with mock.patch.object(cli.runner, "stop"), mock.patch.object(cli, "run"),                 mock.patch.object(cli.trust, "untrust", side_effect=lambda crt: events.append(("untrust", crt))),                 mock.patch.object(cli.shutil, "rmtree", side_effect=lambda p, **kw: events.append(("rm", p))),                 mock.patch.object(cli, "info"), mock.patch.object(cli, "step"):
+            cli.down(cfg, None, SimpleNamespace(purge=True))
+        self.assertEqual(events, [("untrust", Path("state/ca/ca.crt")), ("rm", Path("state"))])
 
 
 class Lifecycle(unittest.TestCase):

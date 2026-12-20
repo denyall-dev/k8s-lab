@@ -153,6 +153,7 @@ Install everything with winget, in PowerShell:
 ```sh
 ./lab up          # create everything, wait for it, verify it (~10 min the first time)
 ./lab trust-ca    # once per machine: trust the local root CA so browsers accept the certificates
+./lab untrust-ca  # remove it from this machine's trust store again
 ./lab creds       # Argo CD and Vault credentials
 ./lab status      # Argo CD sync/health per component, and whether Vault is sealed
 ./lab version     # this checkout's release, and the platform revision it deploys
@@ -180,6 +181,27 @@ Endpoints, with the default domain:
 
 The same URLs work from inside the cluster: CoreDNS rewrites `*.<domain>` to the
 ingress, so a pod reaches a service at the URL a browser uses, with the same certificate.
+
+### The local CA
+
+`./lab up` creates a root CA in `~/.local/share/k8s-lab/ca` and gives its key to
+cert-manager (Secret `cert-manager/local-ca`), which signs the lab's certificates.
+`./lab trust-ca` makes this machine trust it. Then anything signed with that key is
+accepted here, so whoever can read the key (your state directory, or Secrets in
+namespace `cert-manager`) could sign certificates your browser accepts.
+
+A CA created by `./lab` carries X.509 name constraints: it can sign only for
+`[lab] domain` and 127.0.0.0/8. A browser or tool rejects anything else it
+signs, whoever holds the key. The domain is fixed when the CA is created.
+
+- Remove the trust: `./lab untrust-ca` (Firefox: remove it there by hand).
+  `./lab down --purge` does this before deleting the files.
+- A CA created by an earlier release has no constraints (`./lab up` warns), and
+  neither does one made for another domain. To replace it: `./lab untrust-ca`,
+  `./lab down`, delete `~/.local/share/k8s-lab/ca`, `./lab up`, `./lab trust-ca`.
+  `down` deletes the cluster, including Vault's data.
+- Not trusting it at all also works: pass the file to tools (`curl --cacert`), or
+  import it into a separate browser profile.
 
 ### Secrets for your app
 
