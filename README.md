@@ -227,13 +227,17 @@ or `LAB_LAB_AGENTS=2 ./lab up`. The count applies when the cluster is created,
 so change it and run `./lab down && ./lab up`. Each agent is another k3s
 container, roughly 0.5 GB more of Docker's memory.
 
-Things to try with agents:
+Things to try with agents. `./lab` never changes your current kubectl
+context, so every command names the lab's (`k3d-k8s-lab`, with the default
+`cluster_name`); without it, `cordon` and `drain` would act on whatever
+cluster your kubeconfig points at:
 
 ```sh
-kubectl get nodes                                  # k3d-k8s-lab-server-0, -agent-0, -agent-1
-kubectl get pods -A -o wide                        # which node each pod runs on
-kubectl cordon k3d-k8s-lab-agent-0                 # no new pods there
-kubectl drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data
+alias k='kubectl --context k3d-k8s-lab'           # PowerShell: function k { kubectl --context k3d-k8s-lab @args }
+k get nodes                                        # k3d-k8s-lab-server-0, -agent-0, -agent-1
+k get pods -A -o wide                              # which node each pod runs on
+k cordon k3d-k8s-lab-agent-0                       # no new pods there
+k drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data
 docker stop k3d-k8s-lab-agent-1                    # a node "fails"; watch the pods
 docker start k3d-k8s-lab-agent-1
 ```
@@ -242,8 +246,8 @@ What happens with the default platform (checked with `agents = 2`):
 
 - **Drain the node running Postgres:** the drain does not finish. CloudNativePG
   sets a PodDisruptionBudget (`postgres/pg-primary`) that forbids evicting the
-  only instance, so `kubectl drain` retries until its timeout. Run
-  `kubectl uncordon <node>` to undo, or add Postgres instances first.
+  only instance, so `k drain` retries until its timeout. Run
+  `k uncordon <node>` to undo, or add Postgres instances first.
 - **Stop the node running Vault** (`docker stop`): the node turns `NotReady`
   after about 50 s. Start it again and Vault's pod restarts **sealed**, so
   `./lab unseal` is needed before secrets sync again; `./lab verify` then
